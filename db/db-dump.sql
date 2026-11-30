@@ -1,6 +1,6 @@
 -- ==============================================
 -- AGL-Web-Portal 資料庫快照
--- 匯出時間: 2026-11-30T10:37:06.303Z
+-- 匯出時間: 2026-11-30T10:37:11.045Z
 -- 共 18 張資料表
 -- 還原方式: npm run db:import
 -- ==============================================
@@ -1097,7 +1097,7 @@ CREATE TABLE loading_plan_presence (
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
-INSERT INTO "loading_plan_presence" ("conn_id", "plan_id", "user_id", "display", "editing_item_id", "updated_at") VALUES ('ca64fa52-1fd9-474d-91ff-64b3f39527b3', 3, 'admin', '系統管理員', NULL, '2026-11-30 10:36:55');
+INSERT INTO "loading_plan_presence" ("conn_id", "plan_id", "user_id", "display", "editing_item_id", "updated_at") VALUES ('ca64fa52-1fd9-474d-91ff-64b3f39527b3', 3, 'admin', '系統管理員', NULL, '2026-11-30 10:37:10');
 
 
 -- ===== 資料表: loading_plans =====

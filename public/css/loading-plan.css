@@ -355,24 +355,21 @@
   align-items: start; padding: 4px 8px; cursor: grab;
 }
 .lp-stock-body { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.lp-stock-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+/* 第一行：MAWB／客戶名＋CRD，CRD 固定貼齊每筆右上角（nowrap → chip 不會被擠到第二行） */
+.lp-stock-line { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
 .lp-stock-mawb { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.lp-stock-client { color: var(--text-main); overflow-wrap: anywhere; }
-/* 存貨列的統計行＋CRD 同一列：CRD 固定貼齊每筆右下角 */
-.lp-stock-meta-row {
-  display: flex; align-items: flex-end; gap: 8px; min-width: 0;
-}
+.lp-stock-client { min-width: 0; color: var(--text-main); overflow-wrap: anywhere; }
 .lp-stock-meta {
-  flex: 1 1 auto; min-width: 0;
+  min-width: 0;
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px;
   font-size: .68rem; color: var(--text-muted);
 }
 .lp-stock-meta > span { white-space: nowrap; }
 .lp-stock-meta .num { text-align: left; }
 .lp-stock-meta b { color: var(--text-main); font-weight: 700; }
-/* 存貨列的 CRD：圓角 chip（唯讀）→ 每一筆的右下角 */
+/* 存貨列的 CRD：圓角 chip（唯讀）→ 每一筆的右上角 */
 .lp-stock-crd {
-  flex: none; margin-left: auto; align-self: flex-end;
+  flex: none; margin-left: auto; align-self: flex-start;
   display: inline-flex; align-items: center;
   padding: 0 8px;
   border: 1px solid rgba(37, 99, 235, .35);

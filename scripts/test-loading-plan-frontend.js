@@ -288,19 +288,26 @@ global.localStorage = { getItem: () => null, setItem: noop, removeItem: noop };
     srow.includes('G.W') && srow.includes('VOL'));
   const srowCrd = render.stockRow(Object.assign({}, item, { cargo_receipt: '2026-11-14' }),
     stockPlan, 0, { selectedSet: new Set() });
-  check('5.24 存貨列的 CRD 固定在每筆右下角（.lp-stock-meta-row 尾端、統計之後）', (() => {
-    const rowIdx = srowCrd.indexOf('lp-stock-meta-row');
-    const metaIdx = srowCrd.indexOf('class="lp-stock-meta"');
-    const metaClose = srowCrd.indexOf('</div>', srowCrd.indexOf('data-field="volume_weight"'));
+  check('5.24 存貨列的 CRD 固定在每筆右上角（.lp-stock-line 尾端、統計行之前）', (() => {
+    const lineIdx = srowCrd.indexOf('lp-stock-line');
+    const mawbIdx = srowCrd.indexOf('lp-stock-mawb');
+    const clientIdx = srowCrd.indexOf('lp-stock-client');
     const crdIdx = srowCrd.indexOf('lp-stock-crd');
-    return rowIdx > -1 && metaIdx > rowIdx && metaClose > metaIdx && crdIdx > metaClose &&
+    const lineClose = srowCrd.indexOf('</div>', crdIdx);
+    const metaIdx = srowCrd.indexOf('class="lp-stock-meta"');
+    return lineIdx > -1 && mawbIdx > lineIdx && clientIdx > mawbIdx && crdIdx > clientIdx &&
+      lineClose > crdIdx && metaIdx > lineClose &&
+      // 舊的「右下角」容器已移除
+      !srowCrd.includes('lp-stock-meta-row') && !/\.lp-stock-meta-row/.test(css) &&
       srowCrd.includes('CRD 14NOV') &&
-      /\.lp-stock-meta-row \{[^}]*display: flex/.test(css) &&
+      // 第一行 nowrap → chip 不會被擠到第二行（永遠在右上角）
+      /\.lp-stock-line \{[^}]*flex-wrap: nowrap/.test(css) &&
       /\.lp-stock-crd \{[^}]*margin-left: auto/.test(css) &&
-      /\.lp-stock-crd \{[^}]*align-self: flex-end/.test(css) &&
+      /\.lp-stock-crd \{[^}]*align-self: flex-start/.test(css) &&
+      !/\.lp-stock-crd \{[^}]*align-self: flex-end/.test(css) &&
       // 不可撞到左欄合計列的 .lp-stock-foot
-      !/\.lp-stock-meta-row \{[^}]*border-top/.test(css);
-  })(), srowCrd.slice(Math.max(0, srowCrd.indexOf('lp-stock-meta-row')), srowCrd.length - 8));
+      !/\.lp-stock-line \{[^}]*border-top/.test(css);
+  })(), srowCrd.slice(Math.max(0, srowCrd.indexOf('lp-stock-line')), srowCrd.length - 8));
   check('5.24b 存貨沒有 CRD → 顯示「CRD —」', srow.includes('CRD —'));
   check('5.24c 存貨 CRD 以圓角按鈕顯示（button.lp-stock-crd）',
     /<button type="button" class="lp-stock-crd"[^>]*>CRD 14NOV<\/button>/.test(srowCrd) &&

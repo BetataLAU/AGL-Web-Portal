@@ -240,15 +240,13 @@ export function stockRow(item, plan, index, options = {}) {
         <div class="lp-stock-line">
           <span class="lp-stock-mawb" data-field="mawb" title="雙擊編輯">${item.mawb ? esc(item.mawb) : '<span class="lp-warn">缺 MAWB</span>'}${dup ? `<span class="lp-dup" title="${esc(duplicateMessage(item))}">⧉</span>` : ''}</span>
           <span class="lp-stock-client${client ? '' : ' lp-muted'}" data-field="client" title="雙擊編輯">${client ? esc(client) : '—'}</span>
-        </div>
-        <div class="lp-stock-meta-row">
-          <div class="lp-stock-meta">
-            <span data-field="dest"><b>${esc(item.dest || '—')}</b></span>
-            <span data-field="pkgs_text">${pcsText(item)}</span>
-            <span class="num" data-field="gross_weight">G.W ${fmt(item.gross_weight, 2)}</span>
-            <span class="num" data-field="${view === 'cuft' ? 'cuft' : 'volume_weight'}">${view === 'cuft' ? 'cu.ft' : 'VOL'} ${fmt(volValue, 2)}</span>
-          </div>
           <button type="button" class="lp-stock-crd" data-cargo-receipt title="CRD（Cargo Ready Date）">CRD ${esc(crdText || '—')}</button>
+        </div>
+        <div class="lp-stock-meta">
+          <span data-field="dest"><b>${esc(item.dest || '—')}</b></span>
+          <span data-field="pkgs_text">${pcsText(item)}</span>
+          <span class="num" data-field="gross_weight">G.W ${fmt(item.gross_weight, 2)}</span>
+          <span class="num" data-field="${view === 'cuft' ? 'cuft' : 'volume_weight'}">${view === 'cuft' ? 'cu.ft' : 'VOL'} ${fmt(volValue, 2)}</span>
         </div>
       </div>
     </div>

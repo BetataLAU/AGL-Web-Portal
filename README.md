@@ -9,6 +9,7 @@
 | 🔐 登入 / 權限 | `login.html`、`users.html` | Session 登入（Company Code + User ID + Password）；角色 `admin` / `staff` / `customer`，Sidebar 依權限顯示鎖頭 |
 | 📦 訂單系統 | Sidebar「訂單系統」 | 收貨/送貨落 ORDER、公司/地點資料庫、電力分類、趕機、電郵總結 |
 | ✈️ Shipper Role Project | Sidebar「Shipper Role Project」 | 上傳 XLS 配對表 → 產生 Report + SLI/ELI PDF + ZIP |
+| 📋 執 PLAN | Sidebar「執 PLAN」 | 航班配艙工作台：存貨與 PLAN 卡片、Excel 貼上／匯出、即時協作、配艙建議（登入即可，不限角色） |
 | 🛰️ HKIA CDP | Sidebar「HKIA CDP」 | 香港機場貨運數據平台 API v1.27 測試平台（Local Mock / SIT、Full / Lite Flow、CTO 預檢、#409 簽章、Callback 監控、互動教學） |
 | 🗄️ 資料庫檢視器 | Sidebar「資料庫」 | 白名單保護的資料表瀏覽 / 編輯 / 刪除（需 `db_view` 權限） |
 | 其他 | HOME / AI Playground / Capabilities / Contour | 首頁、聊天示範、技能展示、ULD 斷面圖資 |
@@ -55,6 +56,7 @@ AGL-Web-Portal/
 ├── routes/
 │   ├── auth/                # 登入、使用者管理、權限 middleware
 │   ├── orders/              # 訂單 CRUD、公司/地點、備註範本、工具
+│   ├── loading-plan/        # 執 PLAN API（登入即可）
 │   └── xls-booking*.js      # Shipper Role 單據工具
 ├── public/
 │   ├── index.html           # 主站單頁 + Sidebar
@@ -62,7 +64,7 @@ AGL-Web-Portal/
 │   ├── users.html           # 使用者管理（admin）
 │   ├── css/                 # base / layout / components / animations / orders / dbviewer …
 │   │   └── utils/           # modal / cbm-calculator / time-picker / autocomplete
-│   └── js/                  # 主站邏輯 + utils/
+│   └── js/                  # 主站邏輯 + utils/；執 PLAN 在 js/loading-plan/
 ├── scripts/                 # XLS 流程、DB 匯出/匯入、測試與維運腳本
 └── data/templates/          # Shipper Role 模板（SLI/ELI 母版、年度 Report 工作檔）
 ```
@@ -78,6 +80,8 @@ AGL-Web-Portal/
 | `admin` | 全部，含使用者管理（`users.html`）與資料庫 |
 | `staff` | 內部員工：訂單、Shipper Role、ULD 夾重、HKIA CDP、資料庫 |
 | `customer` | 客戶：只能看自己公司（`customer_company_id`）的訂單 |
+
+執 PLAN（`/api/loading-plan`）只要登入，不另設 admin／staff／customer 限制。訂單的客戶隔離規則不變。
 
 - 相關腳本：`node scripts/test-auth.js`、`node scripts/test-login-lockout.js`、`node scripts/test-customer-isolation.js`、`node scripts/seed-admin.js`
 - 注意：Session 使用 MemoryStore（適合單機開發）；多 process 部署需更換 store
@@ -198,6 +202,32 @@ GET  /api/xls-booking/report-template                          # 下載 Report �
 POST /api/xls-booking/cleanup                                  # 清理過期產出（admin/staff）
 ```
 
+## 📋 執 PLAN（`#section-loading-plan`，`/api/loading-plan`，登入即可）
+
+把 `AGL執PLAN` 的 copy/paste 工作流做成雙欄工作台：左邊存貨、右邊航班 PLAN（`Flight / Date / Owner`）。
+Phases 0–5 已完成（計算、API、畫面、即時同步、Excel 貼上／匯出／列印、配艙建議）。交接：`docs/design/loading-plan-handoff.md`。
+
+- 一票同時只在一處：拖進 PLAN 是 **Move**（改 `plan_id`），不是複製。複製才會多一列。
+- CRD（Cargo Ready Date）存在 `cargo_receipt`（ISO 日期，畫面 `DDMMM`），不可遲於該 PLAN 的 Flight Date。存貨列的 CRD 在每筆右上角。
+- 無用的 PLAN 可封存，封存清單可 RECALL。封存期間不能改內容，也不列入重複 MAWB。
+- 多人：SSE `/events`（失敗改輪詢 `/events.json`）＋ presence 軟鎖。
+- 配艙建議先試算、勾選後才搬票（單張 PLAN 的 G.W／CBM 上限，不是多板裝載）。
+- Contour `Q5` 可以從表頭解析出來，但規格庫沒有這張板（`known: false`，畫面「未收錄」）。`public/image/HACTL_contour_spec/` 沒有 Q5 圖。
+- 還沒做的選配：版本快照 diff、欄位級 delta patch、平板版面微調、多板（多 ULD）配艙。
+
+```text
+GET    /api/loading-plan/plans?archived=     # 清單（預設不含封存）
+POST   /api/loading-plan/plans/:id/archive   # 封存（存貨 409）
+POST   /api/loading-plan/plans/:id/recall    # RECALL
+POST   /api/loading-plan/plans/:id/items     # 加入＝Move
+PATCH  /api/loading-plan/items/:id           # 只更新有送的欄位（含 CRD）
+GET    /api/loading-plan/plans/:id/export.xlsx
+GET    /api/loading-plan/events              # SSE
+```
+
+- 前端：`public/js/loading-plan.js`、`public/js/loading-plan/*`、`public/css/loading-plan.css`
+- 測試：`npm run test:loadingplan`、`npm run test:loadingplan-api`
+
 ## 📦 模擬裝板系統（`#section-loadsim`，模擬免登入；存檔分本機／雲端）
 
 裝板前先在瀏覽器模擬「貨物放進哪個板型（Contour / ULD）」，確認裝得下、沒有超出輪廓、沒有超重。
@@ -302,6 +332,7 @@ POST    /api/hkia-cdp/webhook             # 公開：HKIA → 本平台 Callback
 | `/api/skills` | 技能清單 | 公開 |
 | `/api/contours`、`/api/contour-image` | Contour 影像 | 公開 |
 | `/api/orders` | 訂單 CRUD、重複檢查、公司/地點、備註範本 | 登入（customer 僅自己公司） |
+| `/api/loading-plan` | 執 PLAN：plans／封存・RECALL／明細搬移・貼上・匯出／SSE | 登入（不限角色） |
 | `/api/uld-weight` | ULD 夾重系統：sheets CRUD / duplicate / lock | admin / staff |
 | `/api/xls-booking` | Shipper Role：upload / preview / cnee-preview / process / status / cancel / download / cleanup | 登入 |
 | `/api/db` | 資料庫檢視器 | `db_view` |
@@ -343,6 +374,7 @@ npm run hooks:install     # 安裝 git hooks
 | 訂單系統後端 | `routes/orders/*` |
 | 訂單系統前端 | `public/js/orders.js`、`public/css/orders.css` |
 | 模擬裝板系統 | `public/js/loadsim/*`、`public/css/loadsim.css`（純前端；板型規格在 `js/loadsim/uld-specs.js`） |
+| 執 PLAN | `routes/loading-plan/`、`public/js/loading-plan/*`、`public/css/loading-plan.css`（計算在 `calc.js`，前後端共用）。交接 `docs/design/loading-plan-handoff.md` |
 | Shipper Role 後端 | `routes/xls-booking.js`、`routes/xls-booking-helpers.js`、`scripts/xls-*.js` |
 | Shipper Role 前端 | `public/js/xls-booking-*.js`、`public/css/xls-booking.css` |
 | 資料庫結構 | `db/database.js`（新增表要同步 `server.js` 掛載路由） |
@@ -358,7 +390,7 @@ npm run hooks:install     # 安裝 git hooks
 | `WORKSPACE_STATE.md` | 工作狀態交接（最後 commit、里程碑、待辦） |
 | `FILE_INVENTORY.md` | 自動產生的檔案清單（`npm run sync`） |
 | `docs/README.md` | 文件索引與分類規則 |
-| `docs/design/` | 現役設計文件（訂單系統設計、PDF 並行 PRD） |
+| `docs/design/` | 現役設計文件（訂單、PDF、ULD 夾重、HKIA CDP、執 PLAN 交接） |
 | `docs/research/` | 研究抓取產物 |
 
 ## 🛠️ 常見問題

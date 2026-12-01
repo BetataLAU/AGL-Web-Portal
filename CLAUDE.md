@@ -94,7 +94,7 @@
 | `public/js/hkia-cdp/` | **HKIA CDP 前端模組**：`cto-validator`／`error-codes`（前後端共用 UMD）、`presets`／`snippets`／`api`／`ui`／`flow`（Full/Lite Flow）／`query`／`learn` |
 | `public/js/utils/` | 通用工具（api / datetime / mawb / hawb / clipboard / modal / cbm / time-picker / autocomplete） |
 | `docs/README.md` | 文件索引與分類規則（根目錄只放現役導航文件） |
-| `docs/design/` | 現役設計文件：`order-system-design.md`、`xls-pdf-parallel-prd.md`、`uld-weight-system.md` |
+| `docs/design/` | 現役設計文件：`order-system-design.md`、`xls-pdf-parallel-prd.md`、`uld-weight-system.md`、`loading-plan-handoff.md`（執 PLAN 交接） |
 | `docs/research/` | 研究抓取產物（`*-latest.txt` 不進版控） |
 | `README.md` | 專案說明與 API 概覽 |
 | `PROJECT_MAP.md` | 詳細專案地圖（資料模型、API 總表） |
@@ -511,7 +511,10 @@ Session-based 認證（express-session + bcryptjs），保護訂單系統與資�
 - **測試**：`npm run test:loadsim`＝`node scripts/test-loadsim-geometry.js`（幾何/重量/單位 **136 項**）＋`node scripts/test-loadsim-frontend.js`（DOM stub **159 項**，含 3D 投影／命中／視角／縮放、方向鍵螢幕方向、畫布高度與捲動無關、存檔 modal 與「存到本機」）＋`node scripts/test-loadsim-plans.js`（存檔模組 **48 項**：快照還原、本機多份／同名覆蓋／30 份上限／空間不足、匯出匯入 JSON、雲端 API 呼叫、HTML・CSS・路由・資料表靜態檢查）；另 `npm run test:loadsim-api`（`scripts/test-loadsim-api.js`：自帶伺服器＋暫存 DB，驗 401／403／422／404、CRUD、彙總與審計日誌）。Node 會出現 `MODULE_TYPELESS_PACKAGE_JSON` 警告屬正常（專案 package.json 非 ESM）
 - **注意**：`loadsim.js` 的模組層有 `window.setupLoadsimSection` 與 `MutationObserver`，Node 測試需先 stub `window`/`document`/`canvas`（見 `scripts/test-loadsim-frontend.js`）
 
-## 執 PLAN（Loading Plan；Phase 0：計算核心＋資料表＋Excel 匯入）
+## 執 PLAN（Loading Plan；Phases 0–5 已完成）
+
+交接：`docs/design/loading-plan-handoff.md`（模組現況、Q5 未收錄、剩下 4 項選配）。
+本節標題先前寫「Phase 0」，與下文 Phase 1–5 已完成不一致；2026-12-01 對齊 main `63d5eee` 更正。
 
 目標：把 `Yat Loading Plan/AGL執PLAN.xlsx` 的 copy/paste 工作流搬到 Web（多人同時操作、KPI 自動檢核）。
 **已確認的業務規則（2026-11）**：存貨重複 → Move 時從存貨移除；`P` = Pallet、`C`/`CTNS` = Carton；
@@ -534,7 +537,7 @@ owner（SKY DRAGON／SPACE…）= 板位實際 owner；Plan 識別名固定 `Fli
   - 「存貨」→ `type='stock'`；**與航班重複的 MAWB 一律從存貨移除**；跨航班重複保留第一處＋列 conflict
   - **VOL 有原值就保留**（Excel 是人手微調），空白才由 CBM 回算 → 這樣 KPI 才與 Excel SUM 完全一致
   - 實跑驗收：13 張 plan／71 筆；`EK9859` = 4,304 / 5,934 / 35.62（＝Excel P19/Q19/R19）；存貨 49 → 移除 29 → 保留 20（有 MAWB 15、無 MAWB 5）
-- **測試**：`npm run test:loadingplan`（`scripts/test-loading-plan-calc.js`，**90 項**：換算往返、逐列捨入、PKGS、planLabel、contour 雜訊、KPI／MAWB 去重、CRD（DDMMM／跨月跨年／Flight Date 檢核）；＋ `scripts/test-loading-plan-crd.js`，**22 項**：鍵盤 ↑↓ ±1 日（30NOV ↑→01DEC、01DEC ↓→30NOV、跨年／閏年）、Flight Date 檢核、手動輸入（DD／DDMMM／DD-MM／ISO／清除／錯誤）；＋ `scripts/test-loading-plan-dim.js`，**39 項**：DIM 格式、驗證（缺欄／尺寸／PCS）、`DIM(CM):` 標題／區塊（不重複、不跨備註）、附加 REMARK 與長度上限；＋ `scripts/test-loading-plan-frontend.js`，**207 項**：HTML/CSS 掛載點、ESM 模組載入、欄位順序（MAWB→DEST→CLIENT）／固定欄寬、TAG／明細列／存貨列（含右下角圓角 CRD 按鈕）／卡片與合計列渲染、hover 閃爍／Active PLAN 脈動、state、API 路徑、位置清單「現在的位置」、REMARK 展開／DIM 輸入器（含 Booking modal 備註欄）、Booking 的 MAWB 嚴格驗證、新增 Booking（CRD／TAG 已與 REMARK 合併）、CRD 欄（DDMMM／↑↓ ±1 日／不可遲於 Flight Date／表頭與日期一起靠右／與 REMARK 加大欄距）、**封存／RECALL（卡片按鈕、封存清單切換、API 路徑、後端路由與防護、位置清單標示）**、**PLAN 標題列雙擊（與箭頭共用 `togglePlanDetail`、同一張 PLAN＋時間差、不反白）**）
+- **測試**：`npm run test:loadingplan`（`scripts/test-loading-plan-calc.js`，**90 項**：換算往返、逐列捨入、PKGS、planLabel、contour 雜訊、KPI／MAWB 去重、CRD（DDMMM／跨月跨年／Flight Date 檢核）；＋ `scripts/test-loading-plan-crd.js`，**22 項**：鍵盤 ↑↓ ±1 日（30NOV ↑→01DEC、01DEC ↓→30NOV、跨年／閏年）、Flight Date 檢核、手動輸入（DD／DDMMM／DD-MM／ISO／清除／錯誤）；＋ `scripts/test-loading-plan-dim.js`，**39 項**：DIM 格式、驗證（缺欄／尺寸／PCS）、`DIM(CM):` 標題／區塊（不重複、不跨備註）、附加 REMARK 與長度上限；＋ `scripts/test-loading-plan-frontend.js`，**207 項**：HTML/CSS 掛載點、ESM 模組載入、欄位順序（MAWB→DEST→CLIENT）／固定欄寬、TAG／明細列／存貨列（含右上角圓角 CRD 按鈕）／卡片與合計列渲染、hover 閃爍／Active PLAN 脈動、state、API 路徑、位置清單「現在的位置」、REMARK 展開／DIM 輸入器（含 Booking modal 備註欄）、Booking 的 MAWB 嚴格驗證、新增 Booking（CRD／TAG 已與 REMARK 合併）、CRD 欄（DDMMM／↑↓ ±1 日／不可遲於 Flight Date／表頭與日期一起靠右／與 REMARK 加大欄距）、**封存／RECALL（卡片按鈕、封存清單切換、API 路徑、後端路由與防護、位置清單標示）**、**PLAN 標題列雙擊（與箭頭共用 `togglePlanDetail`、同一張 PLAN＋時間差、不反白）**）
   ＋ `npm run test:loadingplan-api`（`scripts/test-loading-plan-api.js`，**126 項**：自帶伺服器＋暫存 DB，驗 401、存貨自動建立、plans CRUD、bulk（cu.ft→CBM）、Move（不是複製）、搬回存貨、PATCH（VOL→CBM、REMARK 保留換行、CRD → ISO／422 `crd_after_flight`／`crd_invalid`）、複製 409、跨 PLAN 重複 MAWB 標記、placements 標籤、事件流、刪除保護、422/404、audit、新增 Booking 的 MAWB 嚴格驗證（位數／檢查碼／prefix → 422、自動格式化、後補MAWB# 例外）與 CRD（DDMMM→ISO）、**封存／RECALL（存貨 409、清單過濾、重複 MAWB 排除、封存期間不可加入／貼上／排序／編輯、placements 標示、事件＋audit、idempotent）**）
 - **API（Phase 1 完成）**：`routes/loading-plan/index.js`，掛在 `/api/loading-plan`（`requireAuth`，不設角色）
   - `GET /plans?type=&search=&archived=`（**預設排除封存**；`archived=1` 只回封存清單、`archived=all` 全部）｜`GET /plans/:id`｜`POST /plans`｜`PATCH /plans/:id`｜`DELETE /plans/:id`（有明細 409、存貨不可刪）
@@ -593,7 +596,7 @@ owner（SKY DRAGON／SPACE…）= 板位實際 owner；Plan 識別名固定 `Fli
   - 另加 7 票存貨（3,540 kg／21.79 m³）給「配艙建議」試玩；MAWB 檢查碼全部合法且不重複
   - 只動 `loading_plan_*`，缺的 `mawb_records` 會補建；已有 plan 時會拒絕（要覆蓋加 `--reset`）；會先清掉 UI 自動建立的「空存貨」
   - 測試：`scripts/test-loading-plan-demo-data.js`（9 項，防止 fixture 走鐘）
-- **尚未完成（選配）**：版本快照 diff、欄位級 delta patch、平板版面微調、多板（多 ULD）配艙
+- **尚未完成（選配，不要當成已做）**：版本快照 diff、欄位級 delta patch、平板版面微調、多板（多 ULD）配艙。四項都還沒有對應的表、路由或畫面，說明見 `docs/design/loading-plan-handoff.md`。`loading_plans.version` 只是表頭整數計數（PATCH 表頭／封存／RECALL 時 +1），不是版本快照。
 
 ## 資料表（db/database.js）
 
@@ -624,7 +627,7 @@ owner（SKY DRAGON／SPACE…）= 板位實際 owner；Plan 識別名固定 `Fli
 ## 常見任務指引
 
 - **改訂單功能**：後端改 `routes/orders/`，前端改 `public/js/orders.js` + `public/css/orders.css`
-- **改執 PLAN**：計算／換算改 `public/js/loading-plan/calc.js`（前後端共用）；Excel 匯入改 `scripts/import-loading-plan-xlsx.js`；資料表 `loading_plan_*`
+- **改執 PLAN**：先讀 `docs/design/loading-plan-handoff.md`。計算／換算改 `public/js/loading-plan/calc.js`（前後端共用）；Excel 匯入改 `scripts/import-loading-plan-xlsx.js`；資料表 `loading_plan_*`。文末四項選配還沒做，不要順便開工
 - **改模擬裝板**：前端改 `public/js/loadsim/*` + `public/css/loadsim.css`；板型尺寸/收角改 `loadsim/uld-specs.js`；存檔（本機／雲端／JSON）改 `loadsim/plans.js` + `loadsim/state.js`（快照）＋後端 `routes/loadsim.js`／`loadsim_plans` 表
 - **改網站內容**：`public/index.html`
 - **改頂部工作列／目錄抽屜**：`public/css/topbar.css` + `public/js/topbar.js`（只影響 `body.has-topbar` 的頁面；目錄的 DOM 仍由 `index.html` 的 `.sidebar` 決定，別把 `.nav-empty` 之類的非 `.nav-item` 放進 `<nav class="sidebar-nav">`）

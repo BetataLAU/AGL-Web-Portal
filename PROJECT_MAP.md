@@ -268,7 +268,7 @@ created_at, updated_at
 
 **目的**：貨站（HACTL / AAT / CPSL）出 RCL 後，把「RCL 磅重 − 倉庫申報」的差額回填到指定 MAWB（可多票按比例），算出每票最終重量。
 
-- 目標淨重 `R = RCL Gross − Tare`（散貨 B 的 Tare = 0）；磅差 `D = R − Σ 申報重量`
+- 目標淨重 `R = RCL WT`（**RCL 欄填的就是淨重；Tare 只顯示參考、不從 RCL 扣除**）；磅差 `D = R − Σ 申報重量`
 - 取整：**P / X（交板）一律正整數**；**B（散貨）可選 0.5 / 1.0**；尾差預設由申報重量最大的夾重票吸收
 - 不檢核 Port（可混裝）；Pre-decl Type **完全手動**（1 板 1 MAWB 也可能是 X）
 - 算法只在 `public/js/uldweight/calc.js`（純函式 ESM）；後端以動態 `import()` 載入重算後寫回 `final_weight` / `net_weight` / `diff_weight`
@@ -355,6 +355,50 @@ created_at, updated_at
 - **Production**：`/proxy` 需 `confirmProd: true`（前端另有 confirm）；環境切換也會二次確認。
 - **測試**：`npm run test:hkia-cdp`、`npm run test:hkia-cdp-api`、`npm run test:hkia-cdp-ui`（需 Chrome/Edge，找不到會 SKIP）；
   回歸 `node scripts/test-nav-hierarchy.js`、`node scripts/test-nav-order-frontend.js`、`npm run test:topbar`。
+
+---
+
+## 3.9 執 PLAN（Loading Plan；`routes/loading-plan/` + `public/js/loading-plan/`）
+
+把 `AGL執PLAN.xlsx` 的 copy/paste 配艙工作流搬到 Web（多人同時操作、KPI 自動檢核）。側欄「執 PLAN」→
+`#section-loading-plan`，**只需登入（實名登記）、不設角色**。完整規則與 UI 細節見 `CLAUDE.md`「執 PLAN」。
+
+- 業務規則：`P` = Pallet、`C`／`CTNS` = Carton；`lpParsePkgs()` 解析 `17+7P` → 17 cartons ＋ 7 pallets（`CTNS` = 件數未填，不猜 1）；
+  owner＝板位實際 owner；PLAN 識別名＝`Flight# / Flight Date / Owner`
+- 計算核心：`public/js/loading-plan/calc.js`（ESM 純函式，前後端共用）；`VOL = CBM ÷ 0.006`（cu.ft = `0.028316846592` m³）；
+  **合計一律「逐列四捨五入再加總」**（用總 CBM 回算會與 Excel 差 0.9～2.8 kg）；CRD 檢核 **不可遲於 Flight Date**
+- 一票 booking 同時只屬於一個 plan（**Move = 改 `plan_id`**，不是複製）；Copy 寫 `split_of_item_id`；
+  **重複 MAWB 由後端全域判定**（跨 PLAN／同 PLAN／存貨，封存中的 PLAN 不列入）
+- 即時同步：SSE `GET /api/loading-plan/events`（心跳 25 秒、`Last-Event-ID`／`since` 補送）＋ `/events.json` 輪詢降級；
+  `presence` 心跳 15 秒（TTL 40 秒）做 **軟鎖**（不硬鎖）；寫入時 `logEvent()` 同時寫 DB 與 `bus.publish()`
+
+| Method | Path | 說明 |
+|---|---|---|
+| GET | `/api/loading-plan/plans?type=&search=&archived=` | 清單（**預設排除封存**；`archived=1` 只回封存、`archived=all` 全部） |
+| GET | `/api/loading-plan/plans/:id` | 單張 plan（含明細、合計） |
+| POST | `/api/loading-plan/plans` | 新增 plan（表頭：day／flight／date／owner／contour／上限） |
+| PATCH | `/api/loading-plan/plans/:id` | 改表頭（`volume_weight`→`cbm`／`cbm`→`volume_weight`；REMARK 保留換行；CRD 轉 ISO，422 `crd_invalid`／`crd_after_flight`） |
+| DELETE | `/api/loading-plan/plans/:id` | 刪除（有明細 → 409；存貨不可刪） |
+| POST | `/api/loading-plan/plans/:id/archive` · `/recall` | **封存／RECALL**：只改 `archived_at`／`archived_by`（明細完整保留）；存貨 409、重複呼叫回 `already:true`、寫事件＋`audit_log` |
+| POST | `/api/loading-plan/plans/:id/items` | 加入明細（`mawb_record_ids` 或 `item_ids`；**Move 語意**：一票只在一處） |
+| POST | `/api/loading-plan/plans/:id/items/bulk` | Excel 貼上（TSV，最多 500 列） |
+| POST | `/api/loading-plan/plans/:id/reorder` | 明細排序（拖曳插入位置） |
+| PATCH | `/api/loading-plan/items/:id` | 就地編輯（只送 `volume_weight`／`cuft`／`cbm` 其一 → 後端重算另兩個） |
+| DELETE | `/api/loading-plan/items/:id` | 預設搬回存貨；`?hard=1` 真刪 |
+| POST | `/api/loading-plan/items/:id/copy` | 複製（同 plan 已有同票 → 409） |
+| GET | `/api/loading-plan/stock` | 存貨清單（`type='stock'` 的 plan） |
+| GET | `/api/loading-plan/bookings?search=` | Booking Record 候選（含 `placements`，MAWB 去空白比對） |
+| POST | `/api/loading-plan/bookings` | 新增 Booking Record 並**直接加入存貨**（MAWB 嚴格驗證：11 位＋檢查碼 → 422；重複 409） |
+| GET | `/api/loading-plan/placements?mawb=` | 同一票的所有位置（右鍵「📍 查看所有位置」用） |
+| GET | `/api/loading-plan/plans/:id/events?since=` | 事件補送 |
+| GET | `/api/loading-plan/plans/:id/export.xlsx` | 匯出 Excel（比照原 `AGL執PLAN` 版面／TOTAL SUM 公式／凍結窗格） |
+| GET | `/api/loading-plan/events` · `/events.json` | SSE／輪詢降級 |
+| POST · DELETE · GET | `/api/loading-plan/presence` | 心跳／離線移除／線上名單 |
+
+- 資料表：`loading_plans`（plan 表頭；`archived_at`／`archived_by` 為封存）、`loading_plan_items`（明細：`cartons`／`pallets`／`pcs_total`、`gross_weight`、`volume_weight`＋`volume_source`、`cbm`／`cuft`、`cargo_receipt`、DG／handling flags、`split_of_item_id`）、`loading_plan_events`（SSE 補送）、`loading_plan_presence`（軟鎖）；`UNIQUE(plan_id, mawb_record_id)`、`mawb_record_id` 允許 NULL；已開 `journal_mode=WAL`＋`busy_timeout=5000`
+- 前端：`public/js/loading-plan.js`（入口）＋`public/js/loading-plan/{api,state,dom,render,interactions,dim,crd,contour,paste,order,suggest,realtime}.js`＋`public/css/loading-plan.css`；雙欄（左存貨／右 PLAN 卡片）、拖曳／右鍵／`Ctrl+V` 貼上 Excel／`Ctrl+Z` Undo／checkbox `Shift` 連選；NAV 由 `main.js` 的 `initProtectedSections` 初始化
+- 開發用：`npm run preview:loadingplan`（假資料版面預覽）、`npm run import:loadingplan`（Excel 匯入 dry-run，`:apply` 才寫入）、`npm run seed:loadingplan`（3 張 PLAN＋7 票存貨 DUMMY）
+- 測試：`npm run test:loadingplan`（calc／crd／dim／paste／suggest／order／demo-data／frontend）、`npm run test:loadingplan-api`（126 項，自帶伺服器＋暫存 DB）
 
 ---
 

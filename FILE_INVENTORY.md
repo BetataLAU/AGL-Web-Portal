@@ -2,39 +2,19 @@
 
 > ⚠️ 本檔案由 `scripts/sync-project-state.js` 自動產生，**請勿手動編輯**。
 > 更新方式：執行 `npm run sync`。
-> 最後更新：2026/11/25 下午2:56:44
+> 最後更新：2026/12/1 下午9:14:19
 
 ## 🔄 Git 變更狀態
 
 ```
-M .gitignore
 M CLAUDE.md
 M FILE_INVENTORY.md
 M PROJECT_MAP.md
 M README.md
 M WORKSPACE_STATE.md
-M docs/README.md
-M package.json
-M public/index.html
-M public/js/auth.js
-M public/js/main.js
-M scripts/fix-nav-order.js
-M scripts/sync-project-state.js
-M scripts/test-nav-order-frontend.js
-M server.js
-?? .dockerignore
-?? docs/design/hkia-cdp-testing-site.md
-?? hkia_cdp_testing_site_prd.md
-?? public/css/hkia-cdp.css
-?? public/js/hkia-cdp.js
-?? public/js/hkia-cdp/
-?? routes/hkia-cdp/
-?? scripts/test-hkia-cdp-api.js
-?? scripts/test-hkia-cdp-ui.js
-?? scripts/test-hkia-cdp.js
 ```
 
-## 📁 檔案清單（共 295 個檔案）
+## 📁 檔案清單（共 241 個檔案）
 
 ### (根目錄)
 
@@ -42,92 +22,35 @@ M server.js
 - `.dockerignore`（223 B）
 - `.gitattributes`（316 B）
 - `.gitignore`（1.2 KB）
-- `CLAUDE.md`（141.1 KB）
+- `CLAUDE.md`（145.5 KB）
 - `Dockerfile`（1.3 KB）
-- `PROJECT_MAP.md`（43.3 KB）
+- `PROJECT_MAP.md`（49.8 KB）
 - `README.md`（27.8 KB）
-- `WORKSPACE_STATE.md`（162.1 KB）
+- `WORKSPACE_STATE.md`（177.4 KB）
 - `database.db-shm`（32.0 KB）
-- `database.db-wal`（4031.5 KB）
-- `hkia_cdp_testing_site_prd.md`（17.6 KB）
+- `database.db-wal`（12.1 KB）
+- `hkia_cdp_testing_site_prd.md`（17.8 KB）
 - `package.json`（2.4 KB）
 - `server.js`（7.5 KB）
+
+### .vscode
+
+- `.vscode/settings.json`（163 B）
 
 ### data/templates
 
 - `data/templates/cainiao-sli-eli-template.xlsm`（214.7 KB）
 - `data/templates/cainiao-sli-eli-template.xlsx`（93.7 KB）
-- `data/templates/shipper-role-summary-2026.xlsx`（697.3 KB）
+- `data/templates/shipper-role-summary-2026.xlsx`（704.5 KB）
 - `data/templates/sli-eli-blank-meta.json`（1.2 KB）
 - `data/templates/sli-eli-blank.pdf`（114.0 KB）
 - `data/templates/sli-eli-fieldmap.default.json`（13.7 KB）
 - `data/templates/sli-eli-fieldmap.json`（13.7 KB）
 
-### data/test-p2
-
-- `data/test-p2/analyze-geometry.py`（2.5 KB）
-- `data/test-p2/annots-probe.py`（3.0 KB）
-- `data/test-p2/bitmap-p0-200.pdf`（53.8 KB）
-- `data/test-p2/bitmap-p0-300.pdf`（87.5 KB）
-- `data/test-p2/bitmap-p0-400.pdf`（128.8 KB）
-- `data/test-p2/bitmap-p1-200.pdf`（56.5 KB）
-- `data/test-p2/bitmap-p1-300.pdf`（102.8 KB）
-- `data/test-p2/bitmap-p1-400.pdf`（160.2 KB）
-- `data/test-p2/bitmap-probe.py`（1.7 KB）
-- `data/test-p2/breakdown-probe.py`（2.9 KB）
-- `data/test-p2/clean.pdf`（143.4 KB）
-- `data/test-p2/date-check.py`（425 B）
-- `data/test-p2/font-probe.py`（3.0 KB）
-- `data/test-p2/gid-probe.py`（2.8 KB）
-- `data/test-p2/glyph-probe.py`（1.5 KB）
-- `data/test-p2/hinting-probe.py`（2.8 KB）
-- `data/test-p2/list-fieldmap.py`（746 B）
-- `data/test-p2/noannots-clean.pdf`（143.4 KB）
-- `data/test-p2/noannots.pdf`（143.4 KB）
-- `data/test-p2/opt-a.pdf`（279.9 KB）
-- `data/test-p2/opt-b.pdf`（286.2 KB）
-- `data/test-p2/opt.pdf`（281.4 KB）
-- `data/test-p2/opt2.pdf`（208.3 KB）
-- `data/test-p2/opt3.pdf`（143.1 KB）
-- `data/test-p2/opt4.pdf`（123.4 KB）
-- `data/test-p2/overlay-check.pdf`（132.1 KB）
-- `data/test-p2/stream-probe.py`（1.6 KB）
-- `data/test-p2/subset-probe.py`（1.9 KB）
-- `data/test-p2/ttf-tables-probe.py`（1.4 KB）
-- `data/test-p2/verify-build.py`（2.7 KB）
-- `data/test-p2/verify-fieldmap.py`（2.5 KB）
-- `data/test-p2/verify-output.py`（1.6 KB）
-
-### data/test-p3
-
-- `data/test-p3/apply-calibration.js`（4.7 KB）
-- `data/test-p3/baseline-model.json`（156 B）
-- `data/test-p3/ink-bbox.py`（1.7 KB）
-- `data/test-p3/measure-baseline-delta.py`（2.6 KB）
-- `data/test-p3/measure-refs.py`（3.7 KB）
-- `data/test-p3/measure-wrap.py`（3.8 KB）
-- `data/test-p3/mine-065-49876385.pdf`（124.6 KB）
-- `data/test-p3/probe-diff-regions.py`（1.8 KB）
-- `data/test-p3/probe-font-dict.py`（1.4 KB）
-- `data/test-p3/probe-font-floor.py`（2.2 KB）
-- `data/test-p3/probe-font-floor2.py`（2.6 KB）
-- `data/test-p3/probe-line-extents.py`（1.4 KB）
-- `data/test-p3/probe-mine-vs-ideal.py`（1.8 KB）
-- `data/test-p3/probe-shift.py`（1.8 KB）
-- `data/test-p3/probe-span-size.py`（1.2 KB）
-- `data/test-p3/probe-text-pos.py`（2.1 KB）
-- `data/test-p3/probe-visual.py`（1.8 KB）
-- `data/test-p3/ref-065-49011480.pdf`（544.9 KB）
-- `data/test-p3/ref-065-49011491.pdf`（544.9 KB）
-- `data/test-p3/ref-065-49011502.pdf`（544.9 KB）
-- `data/test-p3/ref-065-49876374.pdf`（542.9 KB）
-- `data/test-p3/ref-065-49876385.pdf`（536.5 KB）
-- `data/test-p3/try-customname.js`（1.6 KB）
-
 ### db
 
 - `db/database.js`（23.1 KB）
-- `db/db-dump.sql`（280.4 KB）
+- `db/db-dump.sql`（273.2 KB）
 
 ### docs
 
@@ -135,7 +58,7 @@ M server.js
 
 ### docs/design
 
-- `docs/design/hkia-cdp-testing-site.md`（9.2 KB）
+- `docs/design/hkia-cdp-testing-site.md`（9.3 KB）
 - `docs/design/order-system-design.md`（9.6 KB）
 - `docs/design/uld-weight-phase2-handoff.md`（44.4 KB）
 - `docs/design/uld-weight-remaining-work.md`（46.9 KB）
@@ -145,7 +68,7 @@ M server.js
 
 ### public
 
-- `public/index.html`（37.5 KB）
+- `public/index.html`（37.7 KB）
 - `public/login.html`（8.5 KB）
 - `public/sli-eli-layout.html`（8.9 KB）
 - `public/users.html`（31.5 KB）
@@ -156,10 +79,10 @@ M server.js
 - `public/css/base.css`（3.8 KB）
 - `public/css/components.css`（10.3 KB）
 - `public/css/dbviewer.css`（15.6 KB）
-- `public/css/hkia-cdp.css`（16.1 KB）
+- `public/css/hkia-cdp.css`（16.2 KB）
 - `public/css/layout.css`（18.6 KB）
-- `public/css/loading-plan.css`（28.3 KB）
-- `public/css/loadsim.css`（26.4 KB）
+- `public/css/loading-plan.css`（29.3 KB）
+- `public/css/loadsim.css`（29.5 KB）
 - `public/css/orders.css`（33.7 KB）
 - `public/css/sli-eli-layout.css`（9.4 KB）
 - `public/css/topbar.css`（14.2 KB）
@@ -182,7 +105,7 @@ M server.js
 - `public/js/dbviewer.js`（42.7 KB）
 - `public/js/hkia-cdp.js`（29.5 KB）
 - `public/js/loading-plan.js`（955 B）
-- `public/js/loadsim.js`（84.0 KB）
+- `public/js/loadsim.js`（85.2 KB）
 - `public/js/main.js`（14.8 KB）
 - `public/js/orders.js`（418 B）
 - `public/js/skills.js`（1.0 KB）
@@ -204,13 +127,13 @@ M server.js
 
 - `public/js/hkia-cdp/api.js`（2.4 KB）
 - `public/js/hkia-cdp/cto-validator.js`（16.7 KB）
-- `public/js/hkia-cdp/error-codes.js`（9.3 KB）
-- `public/js/hkia-cdp/flow.js`（29.8 KB）
+- `public/js/hkia-cdp/error-codes.js`（9.7 KB）
+- `public/js/hkia-cdp/flow.js`（30.1 KB）
 - `public/js/hkia-cdp/learn.js`（9.9 KB）
 - `public/js/hkia-cdp/presets.js`（9.5 KB）
-- `public/js/hkia-cdp/query.js`（10.1 KB）
+- `public/js/hkia-cdp/query.js`（10.9 KB）
 - `public/js/hkia-cdp/snippets.js`（3.3 KB）
-- `public/js/hkia-cdp/ui.js`（9.6 KB）
+- `public/js/hkia-cdp/ui.js`（10.5 KB）
 
 ### public/js/loading-plan
 
@@ -220,7 +143,7 @@ M server.js
 - `public/js/loading-plan/crd.js`（2.1 KB）
 - `public/js/loading-plan/dim.js`（4.8 KB）
 - `public/js/loading-plan/dom.js`（1.6 KB）
-- `public/js/loading-plan/interactions.js`（83.2 KB）
+- `public/js/loading-plan/interactions.js`（84.2 KB）
 - `public/js/loading-plan/order.js`（1.2 KB）
 - `public/js/loading-plan/paste.js`（4.3 KB）
 - `public/js/loading-plan/realtime.js`（5.4 KB）
@@ -232,7 +155,7 @@ M server.js
 
 - `public/js/loadsim/autoplace.js`（2.9 KB）
 - `public/js/loadsim/colors.js`（2.0 KB）
-- `public/js/loadsim/drag.js`（25.7 KB）
+- `public/js/loadsim/drag.js`（26.6 KB）
 - `public/js/loadsim/geometry.js`（29.2 KB）
 - `public/js/loadsim/plans.js`（12.5 KB）
 - `public/js/loadsim/render.js`（33.4 KB）
@@ -333,8 +256,8 @@ M server.js
 - `scripts/analyze-xls.py`（1.7 KB）
 - `scripts/bench-uld-weight-calc.js`（6.7 KB）
 - `scripts/build-sli-eli-blank.py`（41.5 KB）
-- `scripts/db-export.js`（5.4 KB）
-- `scripts/db-import.js`（3.3 KB）
+- `scripts/db-export.js`（5.6 KB）
+- `scripts/db-import.js`（5.3 KB）
 - `scripts/excel-to-pdf.py`（1.8 KB）
 - `scripts/fix-nav-order.js`（5.8 KB）
 - `scripts/import-loading-plan-xlsx.js`（21.9 KB）
@@ -354,20 +277,20 @@ M server.js
 - `scripts/test-a4-integration.js`（4.5 KB）
 - `scripts/test-auth.js`（3.1 KB）
 - `scripts/test-customer-isolation.js`（7.0 KB）
-- `scripts/test-hkia-cdp-api.js`（23.6 KB）
-- `scripts/test-hkia-cdp-ui.js`（11.8 KB）
-- `scripts/test-hkia-cdp.js`（17.4 KB）
+- `scripts/test-hkia-cdp-api.js`（23.9 KB）
+- `scripts/test-hkia-cdp-ui.js`（12.9 KB）
+- `scripts/test-hkia-cdp.js`（20.0 KB）
 - `scripts/test-loading-plan-api.js`（34.8 KB）
 - `scripts/test-loading-plan-calc.js`（13.7 KB）
 - `scripts/test-loading-plan-crd.js`（5.4 KB）
 - `scripts/test-loading-plan-demo-data.js`（3.1 KB）
 - `scripts/test-loading-plan-dim.js`（7.7 KB）
-- `scripts/test-loading-plan-frontend.js`（44.7 KB）
+- `scripts/test-loading-plan-frontend.js`（47.3 KB）
 - `scripts/test-loading-plan-order.js`（2.7 KB）
 - `scripts/test-loading-plan-paste.js`（5.9 KB）
 - `scripts/test-loading-plan-suggest.js`（7.6 KB）
 - `scripts/test-loadsim-api.js`（12.0 KB）
-- `scripts/test-loadsim-frontend.js`（84.6 KB）
+- `scripts/test-loadsim-frontend.js`（90.4 KB）
 - `scripts/test-loadsim-geometry.js`（38.7 KB）
 - `scripts/test-loadsim-plans.js`（15.9 KB）
 - `scripts/test-login-lockout.js`（3.4 KB）

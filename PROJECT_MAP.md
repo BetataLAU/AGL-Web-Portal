@@ -66,7 +66,7 @@
 | `orders/note-templates.js` | 訂單備註文字範本（GET / POST） |
 | `orders/utils.js` | MAWB 工具、`generateOrderNo`、`serializeOrder`、`ORDER_SELECT_SQL` |
 | `uld-weight.js` | **ULD 夾重 API**：bookings（Booking Record，輸入即篩選用）/ sheets CRUD（明細 **diff 更新**）/ duplicate / lock / **apply（W2 回寫 Booking Record）** / **sync-bookings（V1 補建 Booking，預設 dry_run）** / **versions（V3 歷史版本／diff）** / **import-rcl（W3 RCL 磅單解析）** / **report.pdf（R1 server 端 A4 PDF）** / **loading-sheet.pdf（U3 單板 Loading Sheet）** / **batch-pdf（V2 多張打包 ZIP）**（見 §3.7） |
-| `loading-plan/index.js` | **執 PLAN API**：plans CRUD／**封存 `/plans/:id/archive`·RECALL `/plans/:id/recall`（`GET /plans?archived=`）**／items 搬移·就地編輯·複製·bulk·reorder／`/stock`／`/bookings`＋placements／`/placements`／事件流（SSE／輪詢）／`/presence`（詳見 `CLAUDE.md`「執 PLAN」） |
+| `loading-plan/index.js` | **執 PLAN API**：plans CRUD／**封存 `/plans/:id/archive`·RECALL `/plans/:id/recall`（`GET /plans?archived=`）**／items 搬移·就地編輯·複製·bulk·reorder／`/stock`／`/bookings`＋placements／`/placements`／事件流（SSE／輪詢）／`/presence`（詳見 §3.9 與 `docs/design/loading-plan-handoff.md`） |
 | `xls-booking.js` | **Shipper Role 空運單據 API**：upload / preview / cnee-preview / process（非同步 job）/ status / cancel / download / report-template / cleanup；掛載 `/layout`（版面編輯器） |
 | `xls-booking-helpers.js` | xls-booking 共用：DATA_DIR 路徑、Multer、upload session / job Map、讀檔工具 |
 | `xls-booking-layout.js` | **SLI/ELI 版面編輯器 API（P5）**：`GET /layout`（fieldmap／預設／樣本／備份／canEdit）、`PUT /layout`（admin/staff，驗證＋自動備份＋寫檔）、`POST /layout/reset`、`POST /layout/preview`（草稿排版＋可選測試 PDF）、`GET /layout/backups`、`GET /layout/background/:page` |
@@ -355,6 +355,47 @@ created_at, updated_at
 - **Production**：`/proxy` 需 `confirmProd: true`（前端另有 confirm）；環境切換也會二次確認。
 - **測試**：`npm run test:hkia-cdp`、`npm run test:hkia-cdp-api`、`npm run test:hkia-cdp-ui`（需 Chrome/Edge，找不到會 SKIP）；
   回歸 `node scripts/test-nav-hierarchy.js`、`node scripts/test-nav-order-frontend.js`、`npm run test:topbar`。
+
+---
+
+## 3.9 執 PLAN（routes/loading-plan/ + public/js/loading-plan/）
+
+航班配艙工作台（側欄「執 PLAN」，`#section-loading-plan`）。2026-11-14（`66c9e83`）一次落地 Phases 0–5；
+其後加上 CRD、封存／RECALL、標題列雙擊、存貨 CRD 右上角。交接：`docs/design/loading-plan-handoff.md`。
+長文仍在 `CLAUDE.md`「執 PLAN」。
+
+- 權限：`requireAuth`，**不設角色**（側欄無鎖頭）。
+- 一票同時只屬於一個 plan。加入／拖曳＝Move（改 `plan_id`）；只有 Copy 寫 `split_of_item_id`。
+- 計算只在 `public/js/loading-plan/calc.js`（純函式 ESM）。後端 `import()` 同一支。合計是逐列四捨五入再加總。
+- CRD＝Cargo Ready Date，欄位 `loading_plan_items.cargo_receipt`（ISO），畫面 `DDMMM`，不可遲於 Flight Date。
+- 配艙建議（`suggest.js`）對**一張** PLAN 的 G.W／CBM 上限做試算，勾選後才 Move。不是多板裝載。
+- `Q5`：`lpContourParse()` 認得出代碼，`lpResolveContourCode()` 對 `LOADSIM_ULD_SPECS` 比對後 `known: false`（畫面「未收錄」）。`public/image/HACTL_contour_spec/` 沒有 Q5 圖。
+
+| Method | Path | 說明 |
+|---|---|---|
+| GET | `/api/loading-plan/plans?type=&search=&archived=` | 預設排除封存；`archived=1` 只回封存；`archived=all` 全部 |
+| POST | `/api/loading-plan/plans` | 新增 flight plan |
+| GET | `/api/loading-plan/plans/:id` | 明細＋合計 |
+| PATCH | `/api/loading-plan/plans/:id` | 改表頭（`version` 整數 +1，不是快照） |
+| DELETE | `/api/loading-plan/plans/:id` | 有明細 409；存貨不可刪 |
+| POST | `/api/loading-plan/plans/:id/archive` · `/recall` | 封存／RECALL。存貨封存 409；封存中不可改內容 |
+| POST | `/api/loading-plan/plans/:id/items` | 加入＝Move |
+| POST | `/api/loading-plan/plans/:id/items/bulk` | Excel 貼上（最多 500 列） |
+| POST | `/api/loading-plan/plans/:id/reorder` | 排序 |
+| PATCH | `/api/loading-plan/items/:id` | 只更新 body 有帶的欄位（含 CRD → ISO；遲於航班日 422 `crd_after_flight`） |
+| DELETE | `/api/loading-plan/items/:id` | 預設搬回存貨；`?hard=1` 真刪 |
+| POST | `/api/loading-plan/items/:id/copy` | 複製（同 plan 重複 MAWB → 409） |
+| GET | `/api/loading-plan/stock` | 存貨 |
+| GET / POST | `/api/loading-plan/bookings` | 搜尋 `mawb_records`／新增並加入存貨 |
+| GET | `/api/loading-plan/placements` | 這一票在哪些 plan |
+| GET | `/api/loading-plan/plans/:id/export.xlsx` | 匯出 |
+| GET | `/api/loading-plan/events` | SSE；失敗時前端改打 `/events.json` |
+| POST / GET / DELETE | `/api/loading-plan/presence` | 心跳／線上名單／離線 |
+
+- 資料表：`loading_plans`／`loading_plan_items`／`loading_plan_events`／`loading_plan_presence`。沒有版本快照表。
+- 前端：`#section-loading-plan`、`public/js/loading-plan.js`、`public/js/loading-plan/*`、`public/css/loading-plan.css`。
+- 測試：`npm run test:loadingplan`（calc 90／crd 22／paste 29／suggest 33／order 15／dim 39／demo 9／frontend 207）、`npm run test:loadingplan-api`（126）。
+- **選配（未做）**：版本快照 diff、欄位級 delta patch、平板版面微調、多板（多 ULD）配艙。
 
 ---
 

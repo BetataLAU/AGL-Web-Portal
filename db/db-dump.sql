@@ -1,9 +1,11 @@
 -- ==============================================
 -- AGL-Web-Portal 資料庫快照
--- 匯出時間: 2026-12-01T13:15:59.728Z
--- 共 18 張資料表
+-- 匯出時間: 2026-12-01T13:17:12.256Z
+-- 共 17 張資料表
 -- 還原方式: npm run db:import
 -- ==============================================
+
+-- 已排除臨時表（執行期狀態，由 db/database.js 啟動時重建）: loading_plan_presence
 
 -- ===== 資料表: audit_log =====
 DROP TABLE IF EXISTS "audit_log";
@@ -1084,20 +1086,6 @@ INSERT INTO "loading_plan_items" ("id", "plan_id", "mawb_record_id", "mawb", "cl
 INSERT INTO "loading_plan_items" ("id", "plan_id", "mawb_record_id", "mawb", "client", "dest", "tag", "pkgs_text", "cartons", "pallets", "pcs_total", "gross_weight", "volume_weight", "volume_source", "cbm", "cuft", "volume_input_unit", "cargo_receipt", "remark", "dg_no_power", "dg_966", "dg_967", "dg_969", "dg_970", "h_af", "h_fs", "h_sc", "h_vol", "h_ctg", "h_xray", "section", "sort_order", "split_of_item_id", "created_at", "updated_at") VALUES (31, 6, 82, '1765678575', 'tester 1', 'LHR', 'D2', '200p+10roll', 0, 200, 200, 1234, 600, 'calc', 3.6, 127.13, 'cbm', '', 'DIM(CM):
 120 x 120 x 100 / 15
 10 x 10 x 15 / 1', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 13, NULL, '2026-11-21 09:41:42', '2026-11-21 09:41:42');
-
-
--- ===== 資料表: loading_plan_presence =====
-DROP TABLE IF EXISTS "loading_plan_presence";
-CREATE TABLE loading_plan_presence (
-      conn_id TEXT PRIMARY KEY,
-      plan_id INTEGER,
-      user_id TEXT,
-      display TEXT,
-      editing_item_id INTEGER,
-      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-    );
-
-INSERT INTO "loading_plan_presence" ("conn_id", "plan_id", "user_id", "display", "editing_item_id", "updated_at") VALUES ('55902a4f-fa99-4ef9-86d9-450b147e38ba', 3, 'admin', '系統管理員', NULL, '2026-12-01 13:15:47');
 
 
 -- ===== 資料表: loading_plans =====

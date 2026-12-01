@@ -9,6 +9,12 @@ const sqlite3 = require('sqlite3').verbose();
 const DB_PATH = path.resolve(__dirname, '..', 'database.db');
 const DUMP_PATH = path.resolve(__dirname, '..', 'db', 'db-dump.sql');
 
+// 不進快照的表：純「執行期臨時狀態」，每秒都在變，寫進版控只會造成
+// pre-commit／pre-push 永遠判定「快照有變更」→ push 被取消（無限循環）。
+//   loading_plan_presence：執 PLAN 的線上狀態（前端每 15 秒心跳更新 updated_at），
+//   伺服器啟動時由 db/database.js 的 CREATE TABLE IF NOT EXISTS 重建，斷線即移除。
+const SNAPSHOT_EXCLUDED_TABLES = new Set(['loading_plan_presence']);
+
 // 將 JS 值轉換為 SQL 字面值（處理字串跳脫 / NULL / 數字 / Buffer）
 function sqlValue(val) {
   if (val === null || val === undefined) return 'NULL';
@@ -41,17 +47,20 @@ const db = new sqlite3.Database(DB_PATH, (err) => {
 db.serialize(() => {
   db.all(
     `SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`,
-    (err, tables) => {
+    (err, allTables) => {
       if (err) {
         console.error('讀取資料表清單失敗:', err.message);
         db.close();
         process.exit(1);
       }
-      if (!tables.length) {
+      if (!allTables.length) {
         console.error('找不到任何資料表（資料庫尚未初始化？）');
         db.close();
         process.exit(1);
       }
+
+      const tables = allTables.filter((t) => !SNAPSHOT_EXCLUDED_TABLES.has(t.name));
+      const exportedNames = new Set(tables.map((t) => t.name));
 
       const lines = [];
       lines.push('-- ==============================================');
@@ -61,6 +70,15 @@ db.serialize(() => {
       lines.push('-- 還原方式: npm run db:import');
       lines.push('-- ==============================================');
       lines.push('');
+      if (SNAPSHOT_EXCLUDED_TABLES.size) {
+        const excluded = [...SNAPSHOT_EXCLUDED_TABLES]
+          .filter((name) => allTables.some((t) => t.name === name))
+          .join(', ');
+        if (excluded) {
+          lines.push(`-- 已排除臨時表（執行期狀態，由 db/database.js 啟動時重建）: ${excluded}`);
+          lines.push('');
+        }
+      }
 
       let tableIndex = 0;
 
@@ -112,9 +130,11 @@ db.serialize(() => {
         // 匯出 AUTOINCREMENT 計數器（sqlite_sequence），確保 id 不重疊
         // sqlite_sequence 沒有 primary key：只取每張表最大的 seq，避免重複列在快照裡不斷累積
         db.all('SELECT name, MAX(seq) AS seq FROM sqlite_sequence GROUP BY name ORDER BY name', (seqErr, seqRows) => {
-          if (!seqErr && seqRows && seqRows.length) {
+          // 已排除的表（例如臨時表）連計數器都不寫進快照
+          const rows = (seqErr || !seqRows ? [] : seqRows).filter((r) => exportedNames.has(r.name));
+          if (rows.length) {
             lines.push('-- ===== sqlite_sequence (AUTOINCREMENT 計數器) =====');
-            for (const r of seqRows) {
+            for (const r of rows) {
               lines.push(sqlInsert('sqlite_sequence', ['name', 'seq'], r));
             }
             lines.push('');

@@ -25,6 +25,7 @@
     "preview:uldweight:merge": "node scripts/uld-weight-merge-preview.js",
     "db:export": "node scripts/db-export.js",
     "db:import": "node scripts/db-import.js",
+    "test:dbsnapshot": "node scripts/test-db-snapshot.js",
     "hooks:install": "node scripts/install-hooks.js"
   },
   "dependencies": {

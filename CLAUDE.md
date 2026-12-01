@@ -57,6 +57,7 @@
 - **技術棧**：Node.js + Express 4 + SQLite3，前端純 Vanilla JS + HTML + CSS（無框架、無 build step）
 - **啟動**：`npm start`（node server.js）；PORT 被佔用會自動 +1；資料庫首次啟動自動建檔建表
 - **資料庫檔案**：根目錄 `database.db`（程式自動維護，勿直接編輯）；**不進版控**（`.gitignore` 已列，2026-11-06 起以 `git rm --cached` 停止追蹤，實體檔案保留）。跨機同步一律走 `npm run db:export`／`db:import` → 版控的 `db/db-dump.sql`（pre-commit hook 每次提交都會自動匯出）。
+- **快照排除「執行期臨時表」**：`scripts/db-export.js` 的 `SNAPSHOT_EXCLUDED_TABLES` 目前含 **`loading_plan_presence`**（執 PLAN 的線上狀態，前端每 15 秒心跳更新 `updated_at`）。**為什麼一定要排除**：它一進快照，每次 pre-commit／pre-push hook 重新匯出都會判定「快照有變更」→ **push 永遠被 hook 取消（無限循環）**。該表由 `db/database.js` 的 `CREATE TABLE IF NOT EXISTS` 在啟動時重建，不匯出不會影響任何功能。新增同類臨時表（純 session／心跳狀態）時請一併加進這個 Set，並跑 `npm run test:dbsnapshot`。
 
 ## 頂部工作列與目錄抽屜（public/js/topbar.js + public/css/topbar.css）
 

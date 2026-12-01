@@ -2,19 +2,20 @@
 
 > ⚠️ 本檔案由 `scripts/sync-project-state.js` 自動產生，**請勿手動編輯**。
 > 更新方式：執行 `npm run sync`。
-> 最後更新：2026/12/1 下午9:14:19
+> 最後更新：2026/12/1 下午9:17:50
 
 ## 🔄 Git 變更狀態
 
 ```
 M CLAUDE.md
-M FILE_INVENTORY.md
-M PROJECT_MAP.md
-M README.md
 M WORKSPACE_STATE.md
+MM db/db-dump.sql
+M package.json
+M scripts/db-export.js
+?? scripts/test-db-snapshot.js
 ```
 
-## 📁 檔案清單（共 241 個檔案）
+## 📁 檔案清單（共 242 個檔案）
 
 ### (根目錄)
 
@@ -22,13 +23,13 @@ M WORKSPACE_STATE.md
 - `.dockerignore`（223 B）
 - `.gitattributes`（316 B）
 - `.gitignore`（1.2 KB）
-- `CLAUDE.md`（145.5 KB）
+- `CLAUDE.md`（146.2 KB）
 - `Dockerfile`（1.3 KB）
 - `PROJECT_MAP.md`（49.8 KB）
 - `README.md`（27.8 KB）
-- `WORKSPACE_STATE.md`（177.4 KB）
+- `WORKSPACE_STATE.md`（178.5 KB）
 - `database.db-shm`（32.0 KB）
-- `database.db-wal`（12.1 KB）
+- `database.db-wal`（152.9 KB）
 - `hkia_cdp_testing_site_prd.md`（17.8 KB）
 - `package.json`（2.4 KB）
 - `server.js`（7.5 KB）
@@ -50,7 +51,7 @@ M WORKSPACE_STATE.md
 ### db
 
 - `db/database.js`（23.1 KB）
-- `db/db-dump.sql`（273.2 KB）
+- `db/db-dump.sql`（271.1 KB）
 
 ### docs
 
@@ -256,7 +257,7 @@ M WORKSPACE_STATE.md
 - `scripts/analyze-xls.py`（1.7 KB）
 - `scripts/bench-uld-weight-calc.js`（6.7 KB）
 - `scripts/build-sli-eli-blank.py`（41.5 KB）
-- `scripts/db-export.js`（5.6 KB）
+- `scripts/db-export.js`（6.7 KB）
 - `scripts/db-import.js`（5.3 KB）
 - `scripts/excel-to-pdf.py`（1.8 KB）
 - `scripts/fix-nav-order.js`（5.8 KB）
@@ -277,6 +278,7 @@ M WORKSPACE_STATE.md
 - `scripts/test-a4-integration.js`（4.5 KB）
 - `scripts/test-auth.js`（3.1 KB）
 - `scripts/test-customer-isolation.js`（7.0 KB）
+- `scripts/test-db-snapshot.js`（4.5 KB）
 - `scripts/test-hkia-cdp-api.js`（23.9 KB）
 - `scripts/test-hkia-cdp-ui.js`（12.9 KB）
 - `scripts/test-hkia-cdp.js`（20.0 KB）

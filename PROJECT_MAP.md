@@ -215,6 +215,7 @@ created_at, updated_at
 | POST | `/api/orders/note-templates` | 新增/更新備註文字範本 |
 
 > 訂單端點皆在 `/api/orders`（`requireAuth`）之下；customer 角色僅能存取自己公司資料。
+> 首頁資訊（公開）：`GET /api/app-info` → `{ version, lastUpdated, lastCommitShort, lastCommit }`（版本取 `package.json`、日期取最後一次 git 提交；`index.html` 的 hero-header 以 `Asia/Hong_Kong` 顯示）。
 > 其他模組：`/api/auth`、`/api/db`（`db_view`）、
 > `/api/xls-booking`（Shipper Role 空運單據，登入；`POST /process` 接受 `engine=overlay|com`）、
 > `/api/xls-booking/layout`（SLI/ELI 版面編輯器：`GET /`、`PUT /`、`POST /reset`、`POST /preview`、`GET /backups`、`GET /background/:page`；**寫入需 admin/staff**）。

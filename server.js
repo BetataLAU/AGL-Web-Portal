@@ -104,6 +104,47 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+// ===== 首頁資訊（公開）：版本 + 最後一次提交時間 =====
+// 版本取自 package.json；日期取自 `git log -1`（伺服器啟動後首次請求時計算並快取）。
+// 沒有 git（或不是 repo）時退回 package.json 的檔案 mtime，前端一律保留佔位不會壞。
+let appInfoCache = null;
+function buildAppInfo() {
+  if (appInfoCache) return Promise.resolve(appInfoCache);
+  const pkg = require('./package.json');
+  const info = {
+    version: pkg.version || '',
+    lastUpdated: null,
+    lastCommitShort: null,
+    lastCommit: null
+  };
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      ['log', '-1', '--format=%cI%n%h%n%s'],
+      { cwd: __dirname, windowsHide: true, timeout: 5000 },
+      (err, stdout) => {
+        if (!err && stdout) {
+          const [iso, short, subject] = String(stdout).trim().split(/\r?\n/);
+          info.lastUpdated = iso || null;
+          info.lastCommitShort = short || null;
+          info.lastCommit = subject || null;
+        }
+        if (!info.lastUpdated) {
+          try {
+            const st = fs.statSync(path.join(__dirname, 'package.json'));
+            info.lastUpdated = new Date(st.mtimeMs).toISOString();
+          } catch (_) { /* 保持 null */ }
+        }
+        appInfoCache = info;
+        resolve(info);
+      }
+    );
+  });
+}
+app.get('/api/app-info', (req, res, next) => {
+  buildAppInfo().then((info) => res.json(info)).catch(next);
+});
+
 // ===== API 路由掛載 =====
 // 登入系統（公開：login 不需要登入；users 為 admin only，已在路由內保護）
 app.use('/api/auth', authRouter);

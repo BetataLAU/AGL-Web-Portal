@@ -111,6 +111,7 @@
 | `/api/auth/users` | `routes/auth/users-router.js` | 使用者管理（admin only） |
 | `/api/skills` | `routes/skills.js` | 技能 API |
 | `/api/contours` | `routes/contours.js` | Contour 影像 |
+| `/api/app-info` | `server.js`（內嵌，公開） | **首頁 hero 用**：回 `{ version, lastUpdated, lastCommitShort, lastCommit }`（版本取 `package.json`、日期取 `git log -1`，首次請求計算後快取；無 git 時退回 `package.json` mtime）。前端在 `index.html` 以 `Asia/Hong_Kong` 格式化顯示 |
 | `/api/contour-image` | `routes/contours.js` | 舊路徑的 Contour 影像 |
 | `/api/orders` | `routes/orders/index.js` | 訂單系統（需登入，見下） |
 | `/api/uld-weight` | `routes/uld-weight.js` | ULD 夾重系統：bookings（Booking Record）/ sheets CRUD / duplicate / lock / apply（回寫 Booking）/ sync-bookings（補建 Booking，預設 dry_run）/ versions（歷史版本／異動比對）/ import-rcl（RCL 磅單）/ report.pdf（單張 A4 PDF）/ loading-sheet.pdf（單板 Loading Sheet，A4／MAWB·DEST·PCS·WT）/ batch-pdf（多張打包 ZIP，admin+staff，見下） |

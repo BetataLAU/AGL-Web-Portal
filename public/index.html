@@ -188,6 +188,10 @@
         <div class="status-badge">
           <span class="status-dot"></span> System Live & Connected to SQLite
         </div>
+        <div class="hero-meta">
+          <span class="hero-meta-item"><i class="fa-solid fa-code-branch"></i> <span id="hero-version">v—</span></span>
+          <span class="hero-meta-item"><i class="fa-regular fa-clock"></i> 最後更新 <span id="hero-updated">—</span></span>
+        </div>
               </header>
       </section>
 
@@ -627,5 +631,47 @@
   <script src="./js/xls-booking-workflow.js"></script>
   <script src="./js/topbar.js"></script>
   <script src="./js/main.js"></script>
+  <!-- 首頁 hero：版本／最後更新（資料來自 /api/app-info；失敗時保留佔位文字） -->
+  <script>
+  (function () {
+    var TZ = 'Asia/Hong_Kong';
+
+    function formatHk(iso) {
+      if (!iso) return '';
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      var parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hour12: false
+      }).formatToParts(d).reduce(function (acc, p) { acc[p.type] = p.value; return acc; }, {});
+      return parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':' + parts.minute;
+    }
+
+    function fill() {
+      fetch('/api/app-info', { headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (info) {
+          if (!info) return;
+          var v = document.getElementById('hero-version');
+          var u = document.getElementById('hero-updated');
+          if (v) {
+            if (info.version) v.textContent = 'v' + info.version;
+            if (info.lastCommitShort) {
+              v.title = info.lastCommitShort + (info.lastCommit ? ' ' + info.lastCommit : '');
+            }
+          }
+          var when = formatHk(info.lastUpdated);
+          if (u && when) u.textContent = when + ' (香港時間)';
+        })
+        .catch(function () { /* 保持佔位，不影響頁面 */ });
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', fill);
+    } else {
+      fill();
+    }
+  })();
+  </script>
 </body>
 </html>

@@ -2,20 +2,18 @@
 
 > ⚠️ 本檔案由 `scripts/sync-project-state.js` 自動產生，**請勿手動編輯**。
 > 更新方式：執行 `npm run sync`。
-> 最後更新：2026/12/1 下午9:17:50
+> 最後更新：2026/12/2 下午3:15:37
 
 ## 🔄 Git 變更狀態
 
 ```
-M CLAUDE.md
-M WORKSPACE_STATE.md
-MM db/db-dump.sql
-M package.json
-M scripts/db-export.js
-?? scripts/test-db-snapshot.js
+M FILE_INVENTORY.md
+M public/css/layout.css
+M public/index.html
+M server.js
 ```
 
-## 📁 檔案清單（共 242 個檔案）
+## 📁 檔案清單（共 296 個檔案）
 
 ### (根目錄)
 
@@ -29,14 +27,10 @@ M scripts/db-export.js
 - `README.md`（27.8 KB）
 - `WORKSPACE_STATE.md`（178.5 KB）
 - `database.db-shm`（32.0 KB）
-- `database.db-wal`（152.9 KB）
-- `hkia_cdp_testing_site_prd.md`（17.8 KB）
+- `database.db-wal`（4031.5 KB）
+- `hkia_cdp_testing_site_prd.md`（17.6 KB）
 - `package.json`（2.4 KB）
-- `server.js`（7.5 KB）
-
-### .vscode
-
-- `.vscode/settings.json`（163 B）
+- `server.js`（9.0 KB）
 
 ### data/templates
 
@@ -48,10 +42,71 @@ M scripts/db-export.js
 - `data/templates/sli-eli-fieldmap.default.json`（13.7 KB）
 - `data/templates/sli-eli-fieldmap.json`（13.7 KB）
 
+### data/test-p2
+
+- `data/test-p2/analyze-geometry.py`（2.5 KB）
+- `data/test-p2/annots-probe.py`（3.0 KB）
+- `data/test-p2/bitmap-p0-200.pdf`（53.8 KB）
+- `data/test-p2/bitmap-p0-300.pdf`（87.5 KB）
+- `data/test-p2/bitmap-p0-400.pdf`（128.8 KB）
+- `data/test-p2/bitmap-p1-200.pdf`（56.5 KB）
+- `data/test-p2/bitmap-p1-300.pdf`（102.8 KB）
+- `data/test-p2/bitmap-p1-400.pdf`（160.2 KB）
+- `data/test-p2/bitmap-probe.py`（1.7 KB）
+- `data/test-p2/breakdown-probe.py`（2.9 KB）
+- `data/test-p2/clean.pdf`（143.4 KB）
+- `data/test-p2/date-check.py`（425 B）
+- `data/test-p2/font-probe.py`（3.0 KB）
+- `data/test-p2/gid-probe.py`（2.8 KB）
+- `data/test-p2/glyph-probe.py`（1.5 KB）
+- `data/test-p2/hinting-probe.py`（2.8 KB）
+- `data/test-p2/list-fieldmap.py`（746 B）
+- `data/test-p2/noannots-clean.pdf`（143.4 KB）
+- `data/test-p2/noannots.pdf`（143.4 KB）
+- `data/test-p2/opt-a.pdf`（279.9 KB）
+- `data/test-p2/opt-b.pdf`（286.2 KB）
+- `data/test-p2/opt.pdf`（281.4 KB）
+- `data/test-p2/opt2.pdf`（208.3 KB）
+- `data/test-p2/opt3.pdf`（143.1 KB）
+- `data/test-p2/opt4.pdf`（123.4 KB）
+- `data/test-p2/overlay-check.pdf`（132.1 KB）
+- `data/test-p2/stream-probe.py`（1.6 KB）
+- `data/test-p2/subset-probe.py`（1.9 KB）
+- `data/test-p2/ttf-tables-probe.py`（1.4 KB）
+- `data/test-p2/verify-build.py`（2.7 KB）
+- `data/test-p2/verify-fieldmap.py`（2.5 KB）
+- `data/test-p2/verify-output.py`（1.6 KB）
+
+### data/test-p3
+
+- `data/test-p3/apply-calibration.js`（4.7 KB）
+- `data/test-p3/baseline-model.json`（156 B）
+- `data/test-p3/ink-bbox.py`（1.7 KB）
+- `data/test-p3/measure-baseline-delta.py`（2.6 KB）
+- `data/test-p3/measure-refs.py`（3.7 KB）
+- `data/test-p3/measure-wrap.py`（3.8 KB）
+- `data/test-p3/mine-065-49876385.pdf`（124.6 KB）
+- `data/test-p3/probe-diff-regions.py`（1.8 KB）
+- `data/test-p3/probe-font-dict.py`（1.4 KB）
+- `data/test-p3/probe-font-floor.py`（2.2 KB）
+- `data/test-p3/probe-font-floor2.py`（2.6 KB）
+- `data/test-p3/probe-line-extents.py`（1.4 KB）
+- `data/test-p3/probe-mine-vs-ideal.py`（1.8 KB）
+- `data/test-p3/probe-shift.py`（1.8 KB）
+- `data/test-p3/probe-span-size.py`（1.2 KB）
+- `data/test-p3/probe-text-pos.py`（2.1 KB）
+- `data/test-p3/probe-visual.py`（1.8 KB）
+- `data/test-p3/ref-065-49011480.pdf`（544.9 KB）
+- `data/test-p3/ref-065-49011491.pdf`（544.9 KB）
+- `data/test-p3/ref-065-49011502.pdf`（544.9 KB）
+- `data/test-p3/ref-065-49876374.pdf`（542.9 KB）
+- `data/test-p3/ref-065-49876385.pdf`（536.5 KB）
+- `data/test-p3/try-customname.js`（1.6 KB）
+
 ### db
 
 - `db/database.js`（23.1 KB）
-- `db/db-dump.sql`（271.1 KB）
+- `db/db-dump.sql`（272.8 KB）
 
 ### docs
 
@@ -69,7 +124,7 @@ M scripts/db-export.js
 
 ### public
 
-- `public/index.html`（37.7 KB）
+- `public/index.html`（39.7 KB）
 - `public/login.html`（8.5 KB）
 - `public/sli-eli-layout.html`（8.9 KB）
 - `public/users.html`（31.5 KB）
@@ -81,7 +136,7 @@ M scripts/db-export.js
 - `public/css/components.css`（10.3 KB）
 - `public/css/dbviewer.css`（15.6 KB）
 - `public/css/hkia-cdp.css`（16.2 KB）
-- `public/css/layout.css`（18.6 KB）
+- `public/css/layout.css`（19.6 KB）
 - `public/css/loading-plan.css`（29.3 KB）
 - `public/css/loadsim.css`（29.5 KB）
 - `public/css/orders.css`（33.7 KB）

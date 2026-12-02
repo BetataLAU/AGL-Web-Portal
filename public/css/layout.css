@@ -626,6 +626,48 @@
   text-shadow: 0 1px 8px rgba(255,255,255,0.45);
 }
 
+/* hero 版本／最後更新：小膠囊資訊列（三者主題各一套玻璃色） */
+.hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  text-shadow: 0 1px 8px rgba(255,255,255,0.45);
+}
+
+.hero-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.3);
+  border: 1px solid rgba(255,255,255,0.38);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-meta-item i {
+  opacity: 0.75;
+  font-size: 0.72rem;
+}
+
+[data-theme="dark"] .hero-meta {
+  text-shadow: 0 1px 8px rgba(2,6,23,0.5);
+}
+
+[data-theme="dark"] .hero-meta-item {
+  background: rgba(148,163,184,0.15);
+  border-color: rgba(148,163,184,0.28);
+}
+
+[data-theme="ocean"] .hero-meta-item {
+  background: rgba(103,232,249,0.18);
+  border-color: rgba(103,232,249,0.34);
+}
+
 [data-theme="dark"] .hero-header h1 {
   text-shadow: 0 2px 12px rgba(2,6,23,0.55);
 }

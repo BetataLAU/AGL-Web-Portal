@@ -921,10 +921,17 @@ function wirePendingList() {
       if (!dragging) autoPlaceItem(id);
     };
 
+    if (typeof card.setPointerCapture === 'function') {
+      try { card.setPointerCapture(ev.pointerId); } catch (err) { /* iPad 可能拒絕 */ }
+    }
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
-    ev.preventDefault();
+    // 觸控不能在 pointerdown preventDefault，否則 iPad 會立刻 pointercancel，卡片拖不進畫布。
+    // 卡片本身有 touch-action:none，手指拖曳不會被清單捲動搶走。
+    if (ev.pointerType !== 'touch' && ev.pointerType !== 'pen' && typeof ev.preventDefault === 'function') {
+      ev.preventDefault();
+    }
   });
 }
 
@@ -976,7 +983,8 @@ function wireCanvas() {
   };
 
   canvas.addEventListener('pointermove', ev => {
-    pending = ev;
+    // iPad Safari 在回呼返回後會把 clientX/clientY 清成 0，先抄下來
+    pending = { clientX: ev.clientX, clientY: ev.clientY };
     if (scheduled) return;
     scheduled = true;
     requestAnimationFrame(flush);

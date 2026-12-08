@@ -1,8 +1,17 @@
-// ===== 模擬裝板：拖曳互動（Pointer Events，滑鼠／觸控共用）=====
+// ===== 模擬裝板：拖曳互動（Pointer Events，滑鼠／觸控／Apple Pencil 共用）=====
 // 兩種拖曳：
 //   1) 從「待裝貨物」清單拖進畫布 → spawn（放置）
 //   2) 直接拖動畫布上的貨物 → move（改位置 / 改高度）
+// 3D 另有：空白處單指／左鍵＝轉視角；滾輪或雙指＝縮放。
 // 不合法（重疊、懸空、嚴格模式下超出輪廓）→ 放開時彈回並提示原因。
+//
+// iPad Safari 三個必避的坑（否則畫布完全不能拖）：
+//   1. touch-action:none 寫在 <canvas> 上會被忽略 → 一定要同時設在外層 .loadsim-stage，
+//      並用非被動的 touchmove preventDefault，否則手指拖曳被 .app-layout 的捲動搶走。
+//   2. 對 pointerType=touch/pen 的 pointerdown 呼叫 preventDefault → 立刻 pointercancel，
+//      後面的 pointermove 全部消失。滑鼠才 preventDefault。
+//   3. 把 PointerEvent 留到 requestAnimationFrame 再讀 clientX → 座標被清成 0，貨物不動。
+//      必須在事件回呼裡先把座標抄下來。
 import {
   loadsimDimsOf, loadsimExtents, loadsimEvaluatePlacement, loadsimPlacementReason, loadsimSupportHeight,
   loadsimSupportMinRatio, loadsimSupportRatio, loadsimStageAt, loadsimClampToStage, loadsimClampToMoveArea,
@@ -32,6 +41,12 @@ let deps = {
 let session = null;
 let hoverId = null;
 let bound = false;
+// 目前按在畫布上的指標（雙指縮放用）。key = pointerId
+const pointers = new Map();
+// 畫布上的 pointerup 已處理過的事件（避免冒泡到 window 再處理一次）
+const handledUps = new WeakSet();
+// 觸控「點兩下」＝旋轉（iOS 不會對 preventDefault 過的 touch 補發 dblclick）
+let lastTap = null;
 
 export function loadsimInitDrag(options) {
   deps = { ...deps, ...options };
@@ -40,18 +55,88 @@ export function loadsimInitDrag(options) {
   const canvas = deps.canvas;
   canvas.addEventListener('pointerdown', handlePointerDown);
   canvas.addEventListener('pointermove', handlePointerMove);
-  canvas.addEventListener('pointerup', handlePointerUp);
-  canvas.addEventListener('pointercancel', handlePointerUp);
+  canvas.addEventListener('pointerup', onCanvasPointerUp);
+  canvas.addEventListener('pointercancel', onCanvasPointerUp);
   canvas.addEventListener('pointerleave', handlePointerLeave);
   canvas.addEventListener('dblclick', handleDoubleClick);
   canvas.addEventListener('wheel', handleWheel, { passive: false });
   canvas.addEventListener('contextmenu', ev => ev.preventDefault());
+  // iPad：擋掉頁面捲動／雙指縮放頁面，手勢才進得了畫布
+  blockNativeTouch(canvas);
+  blockNativeTouch(canvas.parentElement);
   document.addEventListener('keydown', handleKeyDown);
+  // setPointerCapture 在 iPad 上不可靠：手指在畫布外放開時，事件不會回到 canvas
+  window.addEventListener('pointerup', onWindowPointerUp);
+  window.addEventListener('pointercancel', onWindowPointerUp);
   // 拖曳中若頁面捲動（2D 模式滾輪可捲動），畫布在視窗中的位置會變 → 重新量一次
   document.addEventListener('scroll', () => {
     if (session) session.rect = canvasRectOf();
   }, { capture: true, passive: true });
   bound = true;
+}
+
+// 非被動 touch／gesture 監聽：iOS 只在這裡 preventDefault 才肯把捲動讓出來。
+// touch-action 同時寫進 inline style（WebKit 會忽略只寫在 canvas 樣式表上的 touch-action）。
+function blockNativeTouch(el) {
+  if (!el || typeof el.addEventListener !== 'function') return;
+  if (el.style) el.style.touchAction = 'none';
+  const block = ev => {
+    if (!ev || ev.cancelable === false || typeof ev.preventDefault !== 'function') return;
+    ev.preventDefault();
+  };
+  el.addEventListener('touchstart', block, { passive: false });
+  el.addEventListener('touchmove', block, { passive: false });
+  el.addEventListener('gesturestart', block, { passive: false });
+  el.addEventListener('gesturechange', block, { passive: false });
+}
+
+// 滑鼠要 preventDefault（避免拖成選取文字／原生拖圖片）。
+// 觸控與 Apple Pencil 不可以：iPad Safari 會立刻送 pointercancel，整段手勢報廢。
+function preventMouseDefault(ev) {
+  if (!ev || ev.pointerType === 'touch' || ev.pointerType === 'pen') return;
+  if (typeof ev.preventDefault === 'function') ev.preventDefault();
+}
+
+function trackPointer(ev) {
+  if (!ev || ev.pointerId == null) return;
+  pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+}
+
+function untrackPointer(ev) {
+  if (!ev || ev.pointerId == null) return;
+  pointers.delete(ev.pointerId);
+}
+
+function pinchSpan() {
+  if (pointers.size < 2) return 0;
+  const pts = [];
+  pointers.forEach(point => pts.push(point));
+  return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+}
+
+function beginPinch(ev) {
+  if (loadsimGetViewMode() !== '3d') return false;
+  if (!ev || ev.pointerType === 'mouse') return false;
+  pendingMove = null;
+  session = { mode: 'pinch', dist: Math.max(pinchSpan(), 1) };
+  setFxBusy(true);
+  try { deps.canvas.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+  deps.render();
+  return true;
+}
+
+function onCanvasPointerUp(ev) {
+  if (ev) handledUps.add(ev);
+  handlePointerUp(ev);
+}
+
+function onWindowPointerUp(ev) {
+  if (!ev || handledUps.has(ev)) return;
+  if (!session || session.mode === 'spawn') {
+    untrackPointer(ev);
+    return;
+  }
+  handlePointerUp(ev);
 }
 
 export function loadsimGetPreview() {
@@ -113,8 +198,8 @@ function pointerPos(ev, rect) {
   return { x: ev.clientX - box.left, y: ev.clientY - box.top };
 }
 
-// 畫布互動時把焦點從輸入框移開：pointerdown 會 preventDefault（不讓畫布被拖曳選取），
-// 瀏覽器因此不會自動 blur；使用者要修改輸入時會自己點輸入框，點畫布不應留游標在表單。
+// 畫布互動時把焦點從輸入框移開。滑鼠的 pointerdown 會 preventDefault（瀏覽器就不會自動 blur）；
+// 觸控不能 preventDefault（見檔頭），所以這裡一律自己 blur。使用者要改輸入時會自己點輸入框。
 function blurActiveInput() {
   if (typeof document === 'undefined') return;
   const active = document.activeElement;
@@ -129,6 +214,12 @@ function blurActiveInput() {
 // ===== 畫布內拖曳 =====
 function handlePointerDown(ev) {
   blurActiveInput();
+  trackPointer(ev);
+  // 第二指：3D 改成雙指縮放，並丟掉進行中的單指拖曳（不寫入位置）
+  if (pointers.size > 1) {
+    if (beginPinch(ev)) return;
+    return;
+  }
   const rect = canvasRectOf();
   const pos = pointerPos(ev, rect);
   if (!pos) return;
@@ -142,7 +233,7 @@ function handlePointerDown(ev) {
       session = { mode: 'orbit', lastX: ev.clientX, lastY: ev.clientY, pointerId: ev.pointerId, rect };
       setFxBusy(true);
       try { deps.canvas.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
-      ev.preventDefault();
+      preventMouseDefault(ev);
       return;
     }
     loadsimSelect(null);
@@ -183,7 +274,7 @@ function handlePointerDown(ev) {
   loadsimSelect(item.id);
   setCursor('grabbing');
   try { deps.canvas.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
-  ev.preventDefault();
+  preventMouseDefault(ev);
   deps.render();
 }
 
@@ -207,8 +298,19 @@ function setCursor(value) {
 let pendingMove = null;
 let moveScheduled = false;
 
+// Safari（尤其 iPad）在事件回呼返回後會把 PointerEvent 的 clientX/clientY 清成 0。
+// 一定要在這一刻把座標抄成普通物件，rAF 裡才能用。
+function samplePointer(ev) {
+  return {
+    clientX: ev.clientX,
+    clientY: ev.clientY,
+    pointerId: ev.pointerId,
+    pointerType: ev.pointerType
+  };
+}
+
 function queueMove(ev) {
-  pendingMove = ev;
+  pendingMove = samplePointer(ev);
   if (moveScheduled) return;
   moveScheduled = true;
   requestAnimationFrame(() => {
@@ -273,7 +375,22 @@ function processMove(ev) {
 }
 
 function handlePointerMove(ev) {
-  // 轉視角只改相機角度（成本極低），維持即時反應
+  if (ev && ev.pointerId != null && pointers.has(ev.pointerId)) {
+    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  }
+  if (session && session.mode === 'pinch') {
+    const dist = pinchSpan();
+    if (session.dist > 0 && dist > 0 && dist !== session.dist) {
+      loadsimZoom(dist / session.dist);
+      session.dist = dist;
+      deps.render();
+    }
+    return;
+  }
+  // 單指手勢進行中，忽略另一指的移動（2D 不支援雙指）
+  if (session && session.pointerId != null && ev.pointerId != null &&
+    ev.pointerId !== session.pointerId) return;
+  // 轉視角只改相機角度（成本極低），維持即時反應。座標在回呼內立刻讀（不要留到 rAF）。
   if (session && session.mode === 'orbit') {
     loadsimOrbit(ev.clientX - session.lastX, ev.clientY - session.lastY);
     session.lastX = ev.clientX;
@@ -285,6 +402,28 @@ function handlePointerMove(ev) {
 }
 
 function handlePointerUp(ev) {
+  untrackPointer(ev);
+  // 系統把這次手勢搶走（捲動、來電、長按放大鏡）→ 取消，不落地、也不當成點一下
+  if (ev && ev.type === 'pointercancel') {
+    if (session && session.mode !== 'spawn') {
+      session = null;
+      pendingMove = null;
+      setFxBusy(false);
+      setCursor('default');
+      try { deps.canvas.releasePointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+      deps.render();
+    }
+    return;
+  }
+  if (session && session.mode === 'pinch') {
+    if (pointers.size < 2) {
+      session = null;
+      setFxBusy(false);
+      try { deps.canvas.releasePointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+      deps.render();
+    }
+    return;
+  }
   if (session && session.mode === 'orbit') {
     session = null;
     setFxBusy(false);
@@ -304,9 +443,10 @@ function handlePointerUp(ev) {
   try { deps.canvas.releasePointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
 
   if (!finished.moved) {
-    // 只是「點一下選取」：不要移動貨物、也不要寫入復原紀錄
-    // 另外把這件貨的資料載入 ① 表單（方便直接修改／儲存）
-    if (typeof deps.onItemClick === 'function') deps.onItemClick(finished.itemId);
+    // 只是「點一下選取」：不要移動貨物、也不要寫入復原紀錄。
+    // 觸控連點兩下＝旋轉（iPad 不會補 dblclick）；否則載入 ① 表單。
+    if (isDoubleTap(ev, finished.itemId)) rotateItemSafely(finished.itemId);
+    else if (typeof deps.onItemClick === 'function') deps.onItemClick(finished.itemId);
     deps.render();
     return;
   }
@@ -332,6 +472,22 @@ function handlePointerLeave() {
     hoverId = null;
     deps.render();
   }
+}
+
+function isDoubleTap(ev, itemId) {
+  // 只認觸控／筆。滑鼠雙擊走 dblclick；pointerup 沒帶 pointerType 時也不能誤判成連點。
+  if (!ev || (ev.pointerType !== 'touch' && ev.pointerType !== 'pen') || !itemId) {
+    lastTap = null;
+    return false;
+  }
+  const now = Date.now();
+  const prev = lastTap;
+  lastTap = { t: now, x: ev.clientX, y: ev.clientY, itemId };
+  if (!prev || prev.itemId !== itemId) return false;
+  if (now - prev.t > 320) return false;
+  if (Math.hypot((ev.clientX || 0) - prev.x, (ev.clientY || 0) - prev.y) > 28) return false;
+  lastTap = null;
+  return true;
 }
 
 function handleDoubleClick(ev) {

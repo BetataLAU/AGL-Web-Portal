@@ -71,7 +71,7 @@ function payload(overrides) {
   const publicUrlSrc = fs.readFileSync(path.join(ROOT, 'public', 'js', 'hkia-cdp', 'public-url.js'), 'utf8');
   const hkiaPageSrc = fs.readFileSync(path.join(ROOT, 'public', 'js', 'hkia-cdp.js'), 'utf8');
   const runAllSrc = fs.readFileSync(path.join(ROOT, 'public', 'js', 'hkia-cdp', 'run-all.js'), 'utf8');
-  const runAllApis = ['#001', '#405', '#406', '#407', '#409', '#401', '#402', '#403', '#410', '#411', '#412', '#415', '#404', '#408', '#416'];
+  const runAllApis = ['#001', '#405', '#406', '#407', '#409', '#401', '#415', '#410', '#411', '#412', '#403', '#402', '#404', '#408', '#416'];
   check('A15 一次跑完全部 API 含 15 支，且頁面有按鈕',
     runAllApis.every((api) => runAllSrc.indexOf(`'${api}'`) !== -1)
     && /data-action="run-all"/.test(hkiaPageSrc)
@@ -79,6 +79,19 @@ function payload(overrides) {
     && /data-runall-detail/.test(runAllSrc)
     && /dblclick/.test(hkiaPageSrc)
     && !/openRunAllDetail/.test(hkiaPageSrc));
+  check('A15b #409 在一次跑完裡會呼叫，screeningMachine 是 28947',
+    /await step\('#409'/.test(runAllSrc)
+    && !/skip\('#409'/.test(runAllSrc)
+    && /SIT_SCREENING_MACHINE = '28947'/.test(fs.readFileSync(path.join(ROOT, 'routes', 'hkia-cdp', 'sit-payload.js'), 'utf8')));
+  check('A15c #403／#402／#404 排在 #415 之後，用 #415 的 documentId，並等單可查再更新',
+    /await step\('#415'[\s\S]*await step\('#403'[\s\S]*await step\('#402'[\s\S]*await step\('#404'/.test(runAllSrc)
+    && /submittedDocumentId\(liteResult\)/.test(runAllSrc)
+    && /ra_reference_id: liteId/.test(runAllSrc)
+    && /waitUntilReadable\(liteId, proxy\)/.test(runAllSrc)
+    && /PIECE_RA_CODE = 'RA00001'/.test(runAllSrc)
+    && /PIECE_RF_CODE = 'RF0002'/.test(runAllSrc));
+  check('A15d #410／#411／#412 等單可查後才打，#401 沒單號就用 #415 的 documentId',
+    /waitUntilReadable\(liteId, proxy\)[\s\S]*const queryRef = raRef \|\| liteId[\s\S]*await step\('#411'[\s\S]*await step\('#404'/.test(runAllSrc));
   check('A14 CDP 頁面的 Callback 位址固定為 portal.betata.net',
     /https:\/\/portal\.betata\.net/.test(publicUrlSrc)
     && /PUBLIC_WEBHOOK_URL/.test(hkiaPageSrc)
@@ -279,6 +292,168 @@ function payload(overrides) {
   const flowSrc = fs.readFileSync(path.join(ROOT, 'public', 'js', 'hkia-cdp', 'flow.js'), 'utf8');
   check('I7 程式碼片段 API 下拉（#405 / #409 / #401 / #415 / #416）帶功能名稱',
     (flowSrc.match(/esc\(apiTitle\(api\)\)/g) || []).length === 2 && /'#415': 'Create Lite Pre-Declaration'/.test(flowSrc));
+
+  // ---- J. SIT 正文改寫成 lo.shipment（扁平樣本不再直接送出）----
+  const sitPayload = require('../routes/hkia-cdp/sit-payload');
+  const flat405 = payload({ hawbNumber: 'HAWB0001', mawbNumber: '160-1234 5678', racsfCode: 'RACSF001', natureOfGoods: 'GENERAL CARGO' });
+  const mapped405 = sitPayload.toPlatformBody('#405', flat405, { racsfCode: 'RF0002' });
+  const piece = mapped405 && mapped405.lo && mapped405.lo.shipment && mapped405.lo.shipment.containedPiece[0];
+  check('J1 #405 扁平樣本改成 lo.shipment', !!(mapped405 && mapped405.lo && mapped405.lo.shipment));
+  check('J2 範例 MAWB 檢查碼不合格時改用 SIT 已驗證的 160-13579241',
+    mapped405.lo.shipment.externalReference[0].documentId === '160-13579241');
+  check('J3 佔位 HAWB0001 會換成新的 house waybill',
+    /^H\d{5}$/.test(mapped405.lo.shipment.waybillNumber.waybillNumber));
+  check('J4 selfDeclared 與 RACSF 對齊已成功的 SIT 訂單',
+    piece.securityStatus.selfDeclared === true
+    && !piece.securityStatus.issuedBy
+    && piece.securityStatus.regulatedEntityIssuer.regulatedEntityIdentifier.companyName === 'RF0002');
+  check('J4b GENERAL CARGO 改成 SIT 已接受的 AA', piece.goodsDescription === 'AA');
+  check('J5 已帶 lo 的正文不再改寫', sitPayload.toPlatformBody('#405', mapped405, {}) === null);
+  const mapped407 = sitPayload.toPlatformBody('#407', flat405, { racsfCode: 'RF0002' }, { export_order_reference_num: 'H38271' });
+  check('J5b #407 的 HAWB 必須跟網址上的出口訂單號相同',
+    mapped407.lo.shipment.waybillNumber.waybillNumber === 'H38271');
+  const mapped401 = sitPayload.toPlatformBody('#401', flat405, { racsfCode: 'RF0002' });
+  const piece401 = mapped401.lo.shipment.containedPiece[0];
+  const mawb401 = mapped401.lo.shipment.waybillNumber.waybillNumber;
+  check('J6 #401 改成這組 SIT 帳號的 CPSL／LAX／封條，MAWB 是新的序號 mod 7',
+    /^160-\d{8}$/.test(mawb401)
+    && Number(mawb401.slice(4, 11)) % 7 === Number(mawb401[11])
+    && mawb401 !== '160-13579241'
+    && mapped401.lo.shipment.cto.companyName === 'CPSL'
+    && mapped401.lo.shipment.deliveryLocation.code === 'LAX'
+    && piece401.transportSegment[0].seal === 'ABC1234567'
+    && piece401.securityStatus.statusCode === undefined);
+  const mapped409 = sitPayload.toPlatformBody('#409', {
+    imageBase64: 'abc', imageName: 'sample-screening.png', imageSignature: 'sig', racsfCode: 'RACSF001'
+  }, { racsfCode: 'RF0002', raCode: 'RA020371' });
+  check('J7 #409 依規格 p99–100 的 7 個欄位與順序',
+    mapped409.raCode === 'RA020371'
+    && mapped409.racsfCode === 'RF0002'
+    && mapped409.filename === 'sample-screening.png'
+    && mapped409.imageEncoded === 'abc'
+    && mapped409.imageSignature === 'sig'
+    && mapped409.screeningMachine === '28947'
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+08:00$/.test(mapped409.screeningTimestamp)
+    && Object.keys(mapped409).join(',') === 'raCode,racsfCode,filename,imageEncoded,imageSignature,screeningTimestamp,screeningMachine');
+  const mapped415 = sitPayload.toPlatformBody('#415', Object.assign({}, flat405, {
+    ctoCode: 'AAT', screeningMethod: 'CTO', natureOfGoods: 'GENERAL CARGO',
+    additionalSecurityInformation: 'SCREENED BY CTO'
+  }), { racsfCode: 'RF0002' });
+  const ship415 = mapped415.lo.shipment;
+  const piece415 = ship415.containedPiece[0];
+  check('J8 #415 只留 SIT 已回 202 的必填欄（CPSL／CTO，不含鋰電／PI／SPL／安檢備註）',
+    ship415.cto.companyName === 'CPSL'
+    && ship415.deliveryLocation.code === 'LAX'
+    && ship415.cargoType === 'BUK'
+    && ship415.totalPieceCount === 10
+    && /^160-\d{8}$/.test(ship415.waybillNumber.waybillNumber)
+    && Number(ship415.waybillNumber.waybillNumber.slice(4, 11)) % 7 === Number(ship415.waybillNumber.waybillNumber[11])
+    && ship415.waybillNumber.booking.transportMovement.transportIdentifier === 'CX767'
+    && piece415.goodsDescription === 'AA'
+    && piece415.lithiumBattery === false
+    && piece415.dgIndicator === false
+    && piece415.piCode === undefined
+    && piece415.specialHandling === undefined
+    && piece415.natureOfGoods === undefined
+    && piece415.securityStatus.screeningMethod === 'CTO'
+    && piece415.securityStatus.additionalSecurityInformation === undefined
+    && piece415.securityStatus.statusCode === undefined
+    && piece415.securityStatus.regulatedEntityIssuer.regulatedEntityIdentifier.companyName === 'RF0002'
+    && piece415.transportSegment[0].seal === 'ABC123456'
+    && piece415.transportSegment[0].transportSecurityType === undefined
+    && piece415.transportSegment[0].transportMeans.vehicleRegistration === 'AB1234'
+    && piece415.containedItems[0].quantity.value === 10);
+
+  // ---- K. SIT 查詢：本機紀錄對回 documentId，再向 SIT 讀 ----
+  const sitLookup = await import(pathToFileURL(path.join(ROOT, 'public', 'js', 'hkia-cdp', 'sit-lookup.js')).href);
+  const sitItems = [
+    {
+      env: 'sit', api: '#415', ok: true, ts: '2026-12-08T01:00:00.000Z', status: 202,
+      request: { body: { lo: { shipment: {
+        externalReference: [{ documentId: '1f0589f0-056d-4fbd-8eda-f11c74ad6ac6' }],
+        cto: { companyName: 'CPSL' },
+        deliveryLocation: { code: 'LAX' },
+        totalPieceCount: 10,
+        waybillNumber: {
+          waybillNumber: '160-93953672',
+          booking: { transportMovement: { transportIdentifier: 'CX767', departureDate: '2026-12-10' } }
+        },
+        containedPiece: [{ goodsDescription: 'AA', netWeight: { value: 10.5 } }]
+      } } } }
+    },
+    {
+      env: 'sit', api: '#402', ok: true, ts: '2026-12-08T02:00:00.000Z', status: 200,
+      request: { params: { ra_reference_id: '1f0589f0-056d-4fbd-8eda-f11c74ad6ac6' } },
+      response: {
+        predeclaration: { status: 'SAVED' },
+        lo: { shipment: {
+          externalReference: [{ documentId: '1f0589f0-056d-4fbd-8eda-f11c74ad6ac6' }],
+          cto: { companyName: 'CPSL' },
+          totalPieceCount: 12,
+          waybillNumber: { waybillNumber: '16093953672' },
+          containedPiece: [{ goodsDescription: 'BB', netWeight: { value: 10.5 } }]
+        } }
+      }
+    },
+    {
+      env: 'mock', api: '#415', ok: true, ts: '2026-12-08T03:00:00.000Z',
+      request: { body: { lo: { shipment: {
+        externalReference: [{ documentId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' }],
+        waybillNumber: { waybillNumber: '160-00000000' }
+      } } } }
+    },
+    {
+      env: 'sit', api: '#405', ok: true, ts: '2026-12-08T00:30:00.000Z', status: 200,
+      request: { body: { lo: { shipment: {
+        externalReference: [{ documentId: '160-13579241' }],
+        waybillNumber: { waybillNumber: 'H93917' },
+        containedPiece: [{ goodsDescription: 'AA', grossWeight: { value: 950.5 }, containedItems: [{ quantity: { value: 10 } }] }]
+      } } } },
+      response: { export_order_reference_num: 'H93917' }
+    }
+  ];
+  const sitRows = sitLookup.indexSitHistory(sitItems);
+  const preRow = sitRows.find((row) => row.kind === 'predeclaration');
+  const exoRow = sitRows.find((row) => row.kind === 'export-order');
+  check('K1 只收 SIT 紀錄，Mock 的 documentId 不進清單',
+    sitRows.length === 2 && !sitRows.some((row) => row.id.indexOf('aaaaaaaa') !== -1));
+  check('K2 #402 讀回後狀態是 SAVED，件數與貨名以 SIT 回應為準，MAWB 補上回連字號',
+    preRow && preRow.status === 'SAVED' && preRow.pieces === 12 && preRow.goods === 'BB'
+    && preRow.mawb === '160-93953672' && preRow.cto === 'CPSL' && preRow.flight === 'CX767 · 2026-12-10');
+  check('K3 出口訂單用 HAWB 當查詢鍵，MAWB 來自 documentId',
+    exoRow && exoRow.id === 'H93917' && exoRow.mawb === '160-13579241' && exoRow.status === '已建立' && exoRow.weight === '950.5 kg');
+  check('K4 清單依最後出現時間新到舊', sitRows[0].kind === 'predeclaration' && sitLookup.hkTime(preRow.lastSeen) === '2026-12-08 10:00');
+  const byUuid = sitLookup.planQueries('1f0589f0-056d-4fbd-8eda-f11c74ad6ac6', sitRows);
+  check('K5 documentId 只查 #402',
+    byUuid.calls.length === 1 && byUuid.calls[0].api === '#402'
+    && byUuid.calls[0].params.ra_reference_id === '1f0589f0-056d-4fbd-8eda-f11c74ad6ac6');
+  const byMawb = sitLookup.planQueries('16093953672', sitRows);
+  check('K6 MAWB（沒有連字號也認）對回預報關 #402，並加查 #412',
+    byMawb.calls.some((call) => call.api === '#402' && call.params.ra_reference_id === '1f0589f0-056d-4fbd-8eda-f11c74ad6ac6')
+    && byMawb.calls.some((call) => call.api === '#412' && call.params.waybill_num === '160-93953672'));
+  const byHawb = sitLookup.planQueries('H93917', sitRows);
+  check('K7 出口訂單號查 #406',
+    byHawb.calls.some((call) => call.api === '#406' && call.params.export_order_reference_num === 'H93917'));
+  const unknownMawb = sitLookup.planQueries('160-00000015', []);
+  check('K8 本機沒有的 MAWB 只查航班離港，並說明缺少 documentId',
+    unknownMawb.calls.length === 1 && unknownMawb.calls[0].api === '#412' && /documentId/.test(unknownMawb.note));
+  check('K9 篩選能用貨站或 MAWB 片段',
+    sitLookup.filterRows(sitRows, 'cpsl').length === 1
+    && sitLookup.filterRows(sitRows, '13579241').length === 1);
+  const card = sitLookup.summarizeLookup(byUuid.calls[0], sitItems[1]);
+  check('K10 結果卡列出 SIT 的狀態、貨站、件數、貨名',
+    card.ok === true && card.statusText === 'SAVED'
+    && card.fields.some((field) => field.label === '貨站' && field.value === 'CPSL')
+    && card.fields.some((field) => field.label === '件數' && field.value === '12')
+    && card.fields.some((field) => field.label === '貨名' && field.value === 'BB')
+    && card.fields.some((field) => field.label === 'MAWB' && field.value === '160-93953672'));
+  const sitHtml = sitLookup.renderSit(Object.assign(sitLookup.createSitState(), { q: '', rows: sitRows, indexReady: true }));
+  check('K11 查詢頁有輸入框、查詢按鈕，並列出兩筆本機紀錄',
+    sitHtml.indexOf('data-scope="sit"') !== -1
+    && sitHtml.indexOf('查詢 SIT') !== -1
+    && sitHtml.indexOf('160-93953672') !== -1
+    && sitHtml.indexOf('H93917') !== -1
+    && sitHtml.indexOf('aaaaaaaa') === -1);
 
   console.log(`\n===== ${failed === 0 ? '全部通過' : `${failed} 項失敗`} =====`);
   try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (err) { /* ignore */ }

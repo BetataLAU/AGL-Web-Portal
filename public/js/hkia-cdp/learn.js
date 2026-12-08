@@ -6,7 +6,7 @@ import { PUBLIC_WEBHOOK_URL } from './public-url.js';
 const FLOW_STEPS = {
   full: [
     { api: '#405', title: 'Create Export Order', desc: '把貨物、ULD、安檢方式送給 CTO；同步回傳 export_order_reference_num。' },
-    { api: '#409', title: 'Upload Screening Image', desc: '上傳 X-ray 影像；必須附 SHA-256 + RSA 簽章（本平台自動產生）。' },
+    { api: '#409', title: 'Upload Screening Image', desc: '依規格送 raCode、racsfCode、filename、imageEncoded、imageSignature、screeningTimestamp、screeningMachine（28947）。簽章由本平台以私鑰產生。' },
     { api: '#401', title: 'Create Pre-Declaration', desc: '建立預報關單（非同步 202）；CTO 處理完會用 Webhook 回調。' },
     { api: '#402', title: 'Retrieve / 追蹤', desc: '用 ra_reference_id 或 cto_predeclaration_num 查詢最新狀態。' }
   ],
@@ -78,7 +78,7 @@ function flowHtml() {
         <tr><td>適用</td><td>RA 需完整建檔＋安檢影像</td><td>資料已在 CTO，只需補送摘要</td></tr>
         <tr><td>API</td><td>#405 → #409 → #401</td><td>#415 / #416</td></tr>
         <tr><td>非同步</td><td>#401 回 202，等 Callback</td><td>#415 回 202，等 Callback</td></tr>
-        <tr><td>安檢影像</td><td>必備（#409）</td><td>不需要</td></tr>
+        <tr><td>安檢影像</td><td>#409（screeningMachine 28947）</td><td>不需要</td></tr>
       </tbody>
     </table>
   </section>`;

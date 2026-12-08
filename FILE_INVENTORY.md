@@ -2,29 +2,35 @@
 
 > ⚠️ 本檔案由 `scripts/sync-project-state.js` 自動產生，**請勿手動編輯**。
 > 更新方式：執行 `npm run sync`。
-> 最後更新：2026/12/8 上午11:55:28
+> 最後更新：2026/12/8 下午6:00:07
 
 ## 🔄 Git 變更狀態
 
 ```
+M CLAUDE.md
 M FILE_INVENTORY.md
+M PROJECT_MAP.md
+M WORKSPACE_STATE.md
 M data/templates/shipper-role-summary-2026.xlsx
+M docs/design/hkia-cdp-testing-site.md
 M public/css/hkia-cdp.css
+M public/css/loadsim.css
 M public/index.html
 M public/js/hkia-cdp.js
 M public/js/hkia-cdp/flow.js
 M public/js/hkia-cdp/learn.js
 M public/js/hkia-cdp/presets.js
-M public/js/hkia-cdp/ui.js
+M public/js/hkia-cdp/run-all.js
+M public/js/loadsim.js
+M public/js/loadsim/drag.js
 M routes/hkia-cdp/index.js
-M routes/hkia-cdp/store.js
-M scripts/test-hkia-cdp-api.js
 M scripts/test-hkia-cdp.js
-?? public/js/hkia-cdp/public-url.js
-?? public/js/hkia-cdp/run-all.js
+M scripts/test-loadsim-frontend.js
+?? public/js/hkia-cdp/sit-lookup.js
+?? routes/hkia-cdp/sit-payload.js
 ```
 
-## 📁 檔案清單（共 298 個檔案）
+## 📁 檔案清單（共 300 個檔案）
 
 ### (根目錄)
 
@@ -32,11 +38,11 @@ M scripts/test-hkia-cdp.js
 - `.dockerignore`（223 B）
 - `.gitattributes`（316 B）
 - `.gitignore`（1.2 KB）
-- `CLAUDE.md`（146.5 KB）
+- `CLAUDE.md`（149.1 KB）
 - `Dockerfile`（1.3 KB）
-- `PROJECT_MAP.md`（50.0 KB）
+- `PROJECT_MAP.md`（50.2 KB）
 - `README.md`（27.8 KB）
-- `WORKSPACE_STATE.md`（179.3 KB）
+- `WORKSPACE_STATE.md`（183.2 KB）
 - `database.db-shm`（32.0 KB）
 - `database.db-wal`（4031.5 KB）
 - `hkia_cdp_testing_site_prd.md`（17.6 KB）
@@ -47,7 +53,7 @@ M scripts/test-hkia-cdp.js
 
 - `data/templates/cainiao-sli-eli-template.xlsm`（214.7 KB）
 - `data/templates/cainiao-sli-eli-template.xlsx`（93.7 KB）
-- `data/templates/shipper-role-summary-2026.xlsx`（722.0 KB）
+- `data/templates/shipper-role-summary-2026.xlsx`（723.2 KB）
 - `data/templates/sli-eli-blank-meta.json`（1.2 KB）
 - `data/templates/sli-eli-blank.pdf`（114.0 KB）
 - `data/templates/sli-eli-fieldmap.default.json`（13.7 KB）
@@ -125,7 +131,7 @@ M scripts/test-hkia-cdp.js
 
 ### docs/design
 
-- `docs/design/hkia-cdp-testing-site.md`（9.3 KB）
+- `docs/design/hkia-cdp-testing-site.md`（9.5 KB）
 - `docs/design/order-system-design.md`（9.6 KB）
 - `docs/design/uld-weight-phase2-handoff.md`（44.4 KB）
 - `docs/design/uld-weight-remaining-work.md`（46.9 KB）
@@ -146,10 +152,10 @@ M scripts/test-hkia-cdp.js
 - `public/css/base.css`（3.8 KB）
 - `public/css/components.css`（10.3 KB）
 - `public/css/dbviewer.css`（15.6 KB）
-- `public/css/hkia-cdp.css`（18.3 KB）
+- `public/css/hkia-cdp.css`（19.9 KB）
 - `public/css/layout.css`（19.6 KB）
 - `public/css/loading-plan.css`（29.3 KB）
-- `public/css/loadsim.css`（29.5 KB）
+- `public/css/loadsim.css`（29.9 KB）
 - `public/css/orders.css`（33.7 KB）
 - `public/css/sli-eli-layout.css`（9.4 KB）
 - `public/css/topbar.css`（14.2 KB）
@@ -170,9 +176,9 @@ M scripts/test-hkia-cdp.js
 - `public/js/chat.js`（1.7 KB）
 - `public/js/contours.js`（20.3 KB）
 - `public/js/dbviewer.js`（42.7 KB）
-- `public/js/hkia-cdp.js`（35.1 KB）
+- `public/js/hkia-cdp.js`（35.4 KB）
 - `public/js/loading-plan.js`（955 B）
-- `public/js/loadsim.js`（85.2 KB）
+- `public/js/loadsim.js`（85.8 KB）
 - `public/js/main.js`（14.8 KB）
 - `public/js/orders.js`（418 B）
 - `public/js/skills.js`（1.0 KB）
@@ -195,12 +201,13 @@ M scripts/test-hkia-cdp.js
 - `public/js/hkia-cdp/api.js`（2.4 KB）
 - `public/js/hkia-cdp/cto-validator.js`（16.7 KB）
 - `public/js/hkia-cdp/error-codes.js`（9.7 KB）
-- `public/js/hkia-cdp/flow.js`（31.3 KB）
-- `public/js/hkia-cdp/learn.js`（10.0 KB）
-- `public/js/hkia-cdp/presets.js`（10.4 KB）
+- `public/js/hkia-cdp/flow.js`（31.5 KB）
+- `public/js/hkia-cdp/learn.js`（10.1 KB）
+- `public/js/hkia-cdp/presets.js`（10.5 KB）
 - `public/js/hkia-cdp/public-url.js`（302 B）
 - `public/js/hkia-cdp/query.js`（10.9 KB）
-- `public/js/hkia-cdp/run-all.js`（8.2 KB）
+- `public/js/hkia-cdp/run-all.js`（12.9 KB）
+- `public/js/hkia-cdp/sit-lookup.js`（21.4 KB）
 - `public/js/hkia-cdp/snippets.js`（3.3 KB）
 - `public/js/hkia-cdp/ui.js`（10.6 KB）
 
@@ -224,7 +231,7 @@ M scripts/test-hkia-cdp.js
 
 - `public/js/loadsim/autoplace.js`（2.9 KB）
 - `public/js/loadsim/colors.js`（2.0 KB）
-- `public/js/loadsim/drag.js`（26.6 KB）
+- `public/js/loadsim/drag.js`（32.9 KB）
 - `public/js/loadsim/geometry.js`（29.2 KB）
 - `public/js/loadsim/plans.js`（12.5 KB）
 - `public/js/loadsim/render.js`（33.4 KB）
@@ -302,9 +309,10 @@ M scripts/test-hkia-cdp.js
 ### routes/hkia-cdp
 
 - `routes/hkia-cdp/http-client.js`（14.9 KB）
-- `routes/hkia-cdp/index.js`（25.3 KB）
+- `routes/hkia-cdp/index.js`（25.9 KB）
 - `routes/hkia-cdp/mock.js`（13.7 KB）
 - `routes/hkia-cdp/signature.js`（2.4 KB）
+- `routes/hkia-cdp/sit-payload.js`（11.2 KB）
 - `routes/hkia-cdp/store.js`（8.9 KB）
 
 ### routes/loading-plan
@@ -349,7 +357,7 @@ M scripts/test-hkia-cdp.js
 - `scripts/test-db-snapshot.js`（4.5 KB）
 - `scripts/test-hkia-cdp-api.js`（23.9 KB）
 - `scripts/test-hkia-cdp-ui.js`（12.9 KB）
-- `scripts/test-hkia-cdp.js`（21.5 KB）
+- `scripts/test-hkia-cdp.js`（32.7 KB）
 - `scripts/test-loading-plan-api.js`（34.8 KB）
 - `scripts/test-loading-plan-calc.js`（13.7 KB）
 - `scripts/test-loading-plan-crd.js`（5.4 KB）
@@ -360,7 +368,7 @@ M scripts/test-hkia-cdp.js
 - `scripts/test-loading-plan-paste.js`（5.9 KB）
 - `scripts/test-loading-plan-suggest.js`（7.6 KB）
 - `scripts/test-loadsim-api.js`（12.0 KB）
-- `scripts/test-loadsim-frontend.js`（90.4 KB）
+- `scripts/test-loadsim-frontend.js`（98.6 KB）
 - `scripts/test-loadsim-geometry.js`（38.7 KB）
 - `scripts/test-loadsim-plans.js`（15.9 KB）
 - `scripts/test-login-lockout.js`（3.4 KB）

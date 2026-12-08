@@ -116,7 +116,7 @@ export function renderFull(state) {
     <div class="hkia-flow-head">
       <div>
         <h3>Full Flow：Export Order → 安檢影像 → 預報關單</h3>
-        <p class="hkia-muted">三個完整測試樣本在 <strong>MOCK</strong> 與 <strong>SIT</strong> 都能跑。依序按 <code>#405 → #409 → #401</code>；樣本已附測試安檢圖。上方色條顯示現在打到哪一個場地。</p>
+        <p class="hkia-muted">三個完整測試樣本在 <strong>MOCK</strong> 與 <strong>SIT</strong> 都能跑。依序按 <code>#405 → #409 → #401</code>。#409 依規格送 <code>raCode</code>、<code>racsfCode</code>、<code>filename</code>、<code>imageEncoded</code>、<code>imageSignature</code>、<code>screeningTimestamp</code>、<code>screeningMachine</code>（28947）。上方色條顯示現在打到哪一個場地。</p>
       </div>
       <label class="hkia-inline">範本 <select data-preset="full">${presetOptions(state.presetId, '#405')}</select></label>
       ${modeSwitch(state.mode, 'full')}
@@ -142,7 +142,7 @@ export function renderFull(state) {
 
     <article class="hkia-stepcard" data-step="2">
       <header><span class="hkia-step-no">②</span> <strong>#409 Upload Screening Image</strong> <span data-step-badge="2">${stepBadge(state.step2)}</span></header>
-      <p class="hkia-muted">單張 ≤ 4 MB；後端會自動做 SHA-256 + RSA 簽章（MOCK 未設 .key 時使用臨時金鑰）。完整測試樣本已放入一張測試圖，可直接送出。</p>
+      <p class="hkia-muted">單張 ≤ 4 MB。後端依規格組成 <code>imageEncoded</code> 並做 SHA-256 + RSA 簽章。<code>screeningMachine</code> 預設 28947。</p>
       <div class="hkia-upload">
         <input type="file" accept="image/*" data-image-input>
         <div class="hkia-upload-preview" data-image-preview>

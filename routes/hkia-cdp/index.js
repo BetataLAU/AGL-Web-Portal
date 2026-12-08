@@ -17,6 +17,7 @@ const store = require('./store');
 const hk = require('./http-client');
 const { handleMock } = require('./mock');
 const signature = require('./signature');
+const sitPayload = require('./sit-payload');
 const Validator = require('../../public/js/hkia-cdp/cto-validator');
 const ErrorCodes = require('../../public/js/hkia-cdp/error-codes');
 
@@ -360,6 +361,7 @@ router.post('/proxy', wrap(async (req, res) => {
     body.query && typeof body.query === 'object' ? body.query : {}
   );
   if (api === '#409' && !params.role) params.role = String(body.rolePath || cfg.role || 'ra').toLowerCase() === 'rf' ? 'rf' : 'ra';
+  if (env !== 'mock' && api === '#416' && params.mawb_num) params.mawb_num = sitPayload.normalizeMawb(params.mawb_num);
   let built;
   try {
     built = hk.buildPath(api, params, params.role || cfg.role);
@@ -368,7 +370,8 @@ router.post('/proxy', wrap(async (req, res) => {
   }
 
   const requestId = String(body.requestId || (def.async || def.requestId ? crypto.randomUUID() : '') || '');
-  const payload = body.body && typeof body.body === 'object' ? JSON.parse(JSON.stringify(body.body)) : {};
+  let payload = body.body && typeof body.body === 'object' ? JSON.parse(JSON.stringify(body.body)) : {};
+  const reportedCto = payload.ctoCode || '';
   const started = Date.now();
   const lint = Validator.validate(payload, { cto: payload.ctoCode, cargoType: payload.cargoType, api });
 
@@ -414,7 +417,7 @@ router.post('/proxy', wrap(async (req, res) => {
       if (mockRes.callback) {
         const delayMs = Math.max(0, Number(cfg.mockDelayMs) || 0);
         store.addPending({
-          requestId, api, env, ctoCode: payload.ctoCode || '', status: 'PENDING',
+          requestId, api, env, ctoCode: reportedCto, status: 'PENDING',
           createdAt: new Date().toISOString(), sourceId: requestId,
           preview: { ra_reference_id: mockRes.body.ra_reference_id || '', cto_predeclaration_num: mockRes.callback.cto_predeclaration_num || '' }
         });
@@ -423,6 +426,8 @@ router.post('/proxy', wrap(async (req, res) => {
         callbackInfo = { expected: true, delayMs, sourceId: requestId, url: publicWebhookUrl(), preview: mockRes.callback };
       }
     } else {
+      const mapped = sitPayload.toPlatformBody(api, payload, cfg, params);
+      if (mapped) payload = mapped;
       await hk.rateLimiter.acquire();
       const headers = { Accept: 'application/json' };
       if (cfg.apiKey) headers['x-api-key'] = cfg.apiKey;
@@ -444,7 +449,7 @@ router.post('/proxy', wrap(async (req, res) => {
       result = { status: real.status, data: real.data, headers: real.headers, durationMs: real.durationMs };
       if (def.async && real.status >= 200 && real.status < 300) {
         store.addPending({
-          requestId, api, env, ctoCode: payload.ctoCode || '', status: 'PENDING',
+          requestId, api, env, ctoCode: reportedCto, status: 'PENDING',
           createdAt: new Date().toISOString(), sourceId: requestId, preview: sanitizeForHistory(result.data)
         });
         callbackInfo = { expected: true, delayMs: null, sourceId: requestId, url: publicWebhookUrl() };
@@ -455,7 +460,7 @@ router.post('/proxy', wrap(async (req, res) => {
     const entry = record({
       type: 'api', api, name: def.name, env, mode: env, method: def.method, url: urlForDisplay,
       status: Number(err.status) || 0, ok: false, durationMs: Date.now() - started, requestId,
-      ctoCode: payload.ctoCode || '', summary: `${api} ${def.name} 失敗：${err.message}`,
+      ctoCode: reportedCto, summary: `${api} ${def.name} 失敗：${err.message}`,
       request: sanitizeForHistory({ params, body: payload }),
       error: { code: err.code || '', message: err.message, fix: info.fix || '', response: sanitizeForHistory(err.response) }
     });
@@ -467,13 +472,21 @@ router.post('/proxy', wrap(async (req, res) => {
     });
   }
 
+  if (env !== 'mock' && result && (api === '#405' || api === '#407') && result.status >= 200 && result.status < 300) {
+    const ref = sitPayload.exportOrderReference(payload);
+    if (ref) {
+      if (!result.data || typeof result.data !== 'object' || Array.isArray(result.data)) result.data = {};
+      if (!result.data.export_order_reference_num) result.data.export_order_reference_num = ref;
+    }
+  }
+
   const ok = result.status >= 200 && result.status < 300;
   const extracted = ErrorCodes.extract(result.data, { ok });
   const httpInfo = ok ? null : ErrorCodes.explainHttp(result.status);
   const entry = record({
     type: 'api', api, name: def.name, env, mode: env, method: def.method, url: urlForDisplay,
     status: result.status, ok, durationMs: result.durationMs, requestId,
-    ctoCode: payload.ctoCode || '',
+    ctoCode: reportedCto,
     summary: `${api} ${def.name} → HTTP ${result.status}`,
     request: sanitizeForHistory({ params, body: payload }),
     response: sanitizeForHistory(result.data),

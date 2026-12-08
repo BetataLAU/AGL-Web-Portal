@@ -1648,6 +1648,167 @@ function submitItemForm() {
   globalThis.document.createElement = originalCreateElement;
   globalThis.openModal = undefined;
 
+  // ===== 34. iPad／觸控：畫布要收得到手指（不能被頁面捲動搶走）=====
+  check('34.1 畫布外框 .loadsim-stage 有 touch-action:none（Safari 會忽略 canvas 自己的）',
+    /\.loadsim-stage\s*\{[^}]*touch-action:\s*none/.test(cssText) &&
+    /\.loadsim-stage\s*\{[^}]*-webkit-touch-callout:\s*none/.test(cssText));
+  check('34.2 提示寫明雙指縮放', indexHtml.includes('滾輪或雙指＝縮放'));
+  check('34.3 啟動時把 touch-action 寫進 canvas 與外框的 inline style',
+    getEl('loadsim-canvas').style.touchAction === 'none' && stage.style.touchAction === 'none');
+  let touchBlocked = 0;
+  const touchEv = { cancelable: true, preventDefault() { touchBlocked += 1; } };
+  getEl('loadsim-canvas').fire('touchstart', touchEv);
+  getEl('loadsim-canvas').fire('touchmove', touchEv);
+  stage.fire('touchmove', touchEv);
+  stage.fire('gesturestart', touchEv);
+  check('34.4 touchstart／touchmove／gesturestart 會 preventDefault（非被動，iOS 才肯放手）',
+    touchBlocked === 4, `blocked=${touchBlocked}`);
+
+  renderModule.loadsimSetViewMode('3d');
+  renderModule.loadsimResetView();
+  state.items = [];
+  renderModule.loadsimDraw({ ...drawOptions, spec: pmcSpec, items: [] });
+  const yaw0 = renderModule.loadsimGetCamera().yaw;
+  let touchPrevented = false;
+  getEl('loadsim-canvas').fire('pointerdown', {
+    button: 0, pointerType: 'touch', clientX: 220, clientY: 280, pointerId: 71,
+    preventDefault() { touchPrevented = true; }
+  });
+  check('34.5 觸控 pointerdown 不 preventDefault（否則 iPad 立刻 pointercancel）', touchPrevented === false);
+  getEl('loadsim-canvas').fire('pointermove', {
+    pointerType: 'touch', clientX: 280, clientY: 260, pointerId: 71
+  });
+  const yaw1 = renderModule.loadsimGetCamera().yaw;
+  check('34.6 單指在空白處拖曳＝轉視角', Math.abs(yaw1 - yaw0) > 5, `yaw ${yaw0} → ${yaw1}`);
+  getEl('loadsim-canvas').fire('pointerup', { pointerType: 'touch', pointerId: 71, clientX: 280, clientY: 260 });
+  check('34.6b 放開後結束轉視角', dragModule.loadsimGetDragMode() === null);
+
+  let mousePrevented = false;
+  getEl('loadsim-canvas').fire('pointerdown', {
+    button: 0, pointerType: 'mouse', clientX: 220, clientY: 280, pointerId: 72,
+    preventDefault() { mousePrevented = true; }
+  });
+  check('34.7 滑鼠 pointerdown 仍 preventDefault', mousePrevented === true);
+  getEl('loadsim-canvas').fire('pointerup', { pointerType: 'mouse', pointerId: 72 });
+
+  // 貨物拖曳：rAF 之前把事件座標清成 0（重現 iPad Safari），仍要跟著原本的手指位置
+  renderModule.loadsimResetView();
+  const touchBox = {
+    id: 990, name: 'Touch', dims: { l: 80, w: 80, h: 80 }, weight: 10,
+    color: '#2563eb', orient: 0, placed: true, staged: false, x: 120, y: 0, z: -40
+  };
+  state.items = [touchBox];
+  renderModule.loadsimDraw({ ...drawOptions, spec: pmcSpec, items: state.items });
+  const touchExt = geomModule.loadsimExtents(touchBox);
+  const touchCenter = renderModule.loadsimProjectPoint({
+    x: (touchExt.x0 + touchExt.x1) / 2,
+    y: (touchExt.y0 + touchExt.y1) / 2,
+    z: (touchExt.z0 + touchExt.z1) / 2
+  });
+  const touchHit = touchCenter ? renderModule.loadsimHitTest(touchCenter.x, touchCenter.y) : null;
+  check('34.8 觸控拖曳取得貨物命中點', !!touchHit && !!touchHit.point);
+  if (touchHit && touchHit.point) {
+    const planeY = touchHit.point.y;
+    const x0 = touchBox.x;
+    const z0 = touchBox.z;
+    getEl('loadsim-canvas').fire('pointerdown', {
+      button: 0, pointerType: 'touch', clientX: touchCenter.x, clientY: touchCenter.y,
+      pointerId: 81, preventDefault() {}
+    });
+    const origRaf = globalThis.requestAnimationFrame;
+    const held = [];
+    globalThis.requestAnimationFrame = cb => { held.push(cb); return held.length; };
+    const moveEv = {
+      pointerType: 'touch', clientX: touchCenter.x + 36, clientY: touchCenter.y, pointerId: 81
+    };
+    getEl('loadsim-canvas').fire('pointermove', moveEv);
+    moveEv.clientX = 0;
+    moveEv.clientY = 0;
+    const jobs = held.splice(0, held.length);
+    globalThis.requestAnimationFrame = origRaf;
+    jobs.forEach(fn => fn());
+    const preview = dragModule.loadsimGetPreview();
+    const dragged = preview ? preview.item : null;
+    const w0 = renderModule.loadsimPointerToWorld(touchCenter.x, touchCenter.y, planeY);
+    const w1 = renderModule.loadsimPointerToWorld(touchCenter.x + 36, touchCenter.y, planeY);
+    const errX = dragged && w0 && w1 ? Math.abs((dragged.x - x0) - (w1.x - w0.x)) : 999;
+    const errZ = dragged && w0 && w1 ? Math.abs((dragged.z - z0) - (w1.z - w0.z)) : 999;
+    check('34.9 事件座標被清成 0 之後，貨物仍跟著原本的手指移動',
+      !!dragged && errX < 2 && errZ < 2,
+      dragged && w1 ? `Δ ${(dragged.x - x0).toFixed(1)}/${(dragged.z - z0).toFixed(1)} vs 世界 ${(w1.x - w0.x).toFixed(1)}/${(w1.z - w0.z).toFixed(1)}` : '沒有預覽');
+    const beforeCancelX = touchBox.x;
+    getEl('loadsim-canvas').fire('pointercancel', {
+      type: 'pointercancel', pointerType: 'touch', pointerId: 81,
+      clientX: touchCenter.x + 36, clientY: touchCenter.y
+    });
+    check('34.10 pointercancel 取消手勢、不把半截移動寫進貨物',
+      dragModule.loadsimGetDragMode() === null && Math.abs(touchBox.x - beforeCancelX) < 0.01 &&
+      dragModule.loadsimGetPreview() == null);
+  }
+
+  renderModule.loadsimResetView();
+  renderModule.loadsimDraw({ ...drawOptions, spec: pmcSpec, items: state.items });
+  const zoom0 = renderModule.loadsimGetCamera().zoom;
+  getEl('loadsim-canvas').fire('pointerdown', {
+    button: 0, pointerType: 'touch', clientX: 200, clientY: 300, pointerId: 91, preventDefault() {}
+  });
+  getEl('loadsim-canvas').fire('pointerdown', {
+    button: 0, pointerType: 'touch', clientX: 280, clientY: 300, pointerId: 92, preventDefault() {}
+  });
+  check('34.11 第二指按下＝雙指縮放', dragModule.loadsimGetDragMode() === 'pinch');
+  getEl('loadsim-canvas').fire('pointermove', {
+    pointerType: 'touch', clientX: 460, clientY: 300, pointerId: 92
+  });
+  const zoom1 = renderModule.loadsimGetCamera().zoom;
+  check('34.12 兩指拉開＝放大', zoom1 > zoom0 + 0.2, `zoom ${zoom0} → ${zoom1}`);
+  getEl('loadsim-canvas').fire('pointerup', { pointerType: 'touch', pointerId: 92, clientX: 460, clientY: 300 });
+  getEl('loadsim-canvas').fire('pointerup', { pointerType: 'touch', pointerId: 91, clientX: 200, clientY: 300 });
+  check('34.13 兩指都放開後結束縮放', dragModule.loadsimGetDragMode() === null);
+
+  renderModule.loadsimResetView();
+  renderModule.loadsimDraw({ ...drawOptions, spec: pmcSpec, items: state.items });
+  const tapExt = geomModule.loadsimExtents(touchBox);
+  const tapCenter = renderModule.loadsimProjectPoint({
+    x: (tapExt.x0 + tapExt.x1) / 2,
+    y: (tapExt.y0 + tapExt.y1) / 2,
+    z: (tapExt.z0 + tapExt.z1) / 2
+  });
+  const orient0 = touchBox.orient;
+  if (tapCenter) {
+    const tap = (pid) => {
+      getEl('loadsim-canvas').fire('pointerdown', {
+        button: 0, pointerType: 'touch', clientX: tapCenter.x, clientY: tapCenter.y,
+        pointerId: pid, preventDefault() {}
+      });
+      getEl('loadsim-canvas').fire('pointerup', {
+        pointerType: 'touch', pointerId: pid, clientX: tapCenter.x, clientY: tapCenter.y
+      });
+    };
+    tap(95);
+    check('34.14 觸控點一下不旋轉', touchBox.orient === orient0);
+    tap(96);
+    check('34.15 觸控連點兩下＝旋轉', touchBox.orient === (orient0 + 1) % 6, `orient ${touchBox.orient}`);
+  }
+
+  let cardPrevented = false;
+  const pendingCard = {
+    dataset: { id: '99999' },
+    setPointerCapture() { throw new Error('iPad refuse'); }
+  };
+  const pendingTarget = {
+    closest: sel => (sel === '[data-id]' ? pendingCard : (sel === 'button[data-action]' ? null : null))
+  };
+  getEl('loadsim-pending').fire('pointerdown', {
+    button: 0, pointerType: 'touch', clientX: 8, clientY: 8, pointerId: 97,
+    target: pendingTarget,
+    preventDefault() { cardPrevented = true; }
+  });
+  check('34.16 待裝卡片的觸控 pointerdown 不 preventDefault，且 setPointerCapture 失敗也不丟錯',
+    cardPrevented === false);
+  (globalListeners.get('pointerup') || []).slice().forEach(fn => fn({
+    pointerType: 'touch', pointerId: 97, clientX: 8, clientY: 8
+  }));
+
   console.log(`\n===== 完成：PASS ${passCount} / FAIL ${failCount} =====`);
   if (failCount > 0) process.exitCode = 1;
 })().catch(err => {

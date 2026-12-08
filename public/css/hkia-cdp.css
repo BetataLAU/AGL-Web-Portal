@@ -294,6 +294,34 @@
 .hkia-toast.is-error { background: #dc2626; }
 .hkia-toast.is-out { opacity: 0; transform: translateY(6px); }
 
+/* SIT 查詢 */
+.hkia-sit { display: flex; flex-direction: column; gap: 12px; }
+.hkia-sit-search { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.hkia-sit-search-label { flex: 1 1 280px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.hkia-sit-search-label span { font-size: 0.78rem; color: var(--text-muted); }
+.hkia-sit-search input {
+  width: 100%; border: 1px solid var(--border-color); border-radius: 999px;
+  padding: 10px 16px; background: var(--input-bg); color: var(--text-main); font-size: 0.95rem;
+}
+.hkia-sit-search input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--surface-glow); }
+.hkia-sit-cards { display: flex; flex-direction: column; gap: 12px; }
+.hkia-sit-card {
+  border: 1px solid var(--border-color); border-radius: 14px; padding: 14px 16px; background: var(--card-bg);
+}
+.hkia-sit-card.is-ok { border-left: 4px solid #22c55e; }
+.hkia-sit-card.is-error { border-left: 4px solid #ef4444; }
+.hkia-sit-card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.hkia-sit-facts {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px 14px; margin: 12px 0 4px;
+}
+.hkia-sit-facts dt { color: var(--text-muted); font-size: 0.72rem; }
+.hkia-sit-facts dd { margin: 0; font-weight: 600; font-size: 0.92rem; word-break: break-word; }
+.hkia-sit-table-wrap { overflow: auto; max-height: 460px; border: 1px solid var(--border-color); border-radius: 12px; }
+.hkia-sit-table-wrap .hkia-table { margin: 0; }
+.hkia-sit tr.is-deleted { opacity: 0.55; }
+.hkia-mono { font-variant-numeric: tabular-nums; }
+
 /* 更新 / 刪除（#403 #404 #407 #408） */
 .hkia-more { border: 1px dashed var(--border-color); border-radius: 12px; padding: 10px 12px; }
 .hkia-more summary { cursor: pointer; color: var(--primary); font-size: 0.84rem; font-weight: 600; }

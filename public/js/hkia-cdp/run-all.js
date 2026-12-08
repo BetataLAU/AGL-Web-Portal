@@ -1,5 +1,5 @@
 // 一次跑完 HKIA CDP 的 15 支 API。順序跟真實流程一樣：
-// 先建 Export Order，再影像與預報關，查詢放在刪除之前。
+// 先建 Export Order，再依規格 p99–100 上傳安檢圖（screeningMachine 28947），然後預報關。
 // 前面失敗不會跳過後面，缺單號的後續呼叫仍會送出並標成 FAIL。
 import { esc, badge, resultHtml } from './ui.js';
 import { getPreset, buildPreDeclarationPayload, buildScreeningImagePayload, sampleScreeningImage } from './presets.js';
@@ -11,30 +11,117 @@ export const RUN_ALL_STEPS = [
   { api: '#407', name: 'Update Export Order' },
   { api: '#409', name: 'Upload Screening Image' },
   { api: '#401', name: 'Create Pre-Declaration' },
-  { api: '#402', name: 'Retrieve Pre-Declaration' },
-  { api: '#403', name: 'Update Pre-Declaration' },
+  { api: '#415', name: 'Create Lite Pre-Declaration' },
   { api: '#410', name: 'Retrieve Truck Arrival' },
   { api: '#411', name: 'Retrieve RCL' },
   { api: '#412', name: 'Retrieve Flight Departure' },
-  { api: '#415', name: 'Create Lite Pre-Declaration' },
+  { api: '#403', name: 'Update Pre-Declaration' },
+  { api: '#402', name: 'Retrieve Pre-Declaration' },
   { api: '#404', name: 'Delete Pre-Declaration' },
   { api: '#408', name: 'Delete Export Order' },
   { api: '#416', name: 'Delete MAWB' }
 ];
 
+// 規格：CPSL + CX + BUK 的 #403 必填 raCode（string 7）與 rfCode（string 6）。
+// 帳上的 RA020371 有 8 字，SIT 回 param_invalid_format；規格範例 RA00001 可送。
+const PIECE_RA_CODE = 'RA00001';
+const PIECE_RF_CODE = 'RF0002';
+
 function failMessage(result) {
   if (!result) return '沒有回應';
   const err = result.error || {};
-  return err.message || err.code || (result.status ? `HTTP ${result.status}` : '失敗');
+  const body = result.response;
+  const fromBody = body && typeof body === 'object' ? (body.message || body.error) : '';
+  return err.message || err.code || fromBody || (result.status ? `HTTP ${result.status}` : '失敗');
 }
 
 function passMessage(result) {
   const body = result && result.response;
-  if (!body || typeof body !== 'object') {
-    if (result && result.tokenPreview) return 'OK';
-    return 'OK';
-  }
+  if (!body || typeof body !== 'object') return 'OK';
+  const pre = body.predeclaration;
+  if (pre && pre.status) return String(pre.status);
+  if (body.encodedPdf) return 'PDF';
+  if (Array.isArray(body.rcl)) return body.rcl.length ? `RCL ${body.rcl.length}` : '尚無 RCL';
+  if (Array.isArray(body.truck_arrival)) return body.truck_arrival.length ? `到貨 ${body.truck_arrival.length}` : '尚無到貨';
+  if (Array.isArray(body.flight_departure_information)) return body.flight_departure_information.length ? `離港 ${body.flight_departure_information.length}` : '尚無離港';
   return body.message || body.status || body.tokenPreview || 'OK';
+}
+
+function submittedDocumentId(result) {
+  const body = result && result.request && result.request.body;
+  const shipment = body && body.lo && body.lo.shipment;
+  const ext = shipment && shipment.externalReference && shipment.externalReference[0];
+  return (ext && ext.documentId) || '';
+}
+
+function notFoundYet(result) {
+  const body = result && result.response;
+  const code = (body && typeof body === 'object' && body.error)
+    || (result && result.error && result.error.code)
+    || '';
+  return String(code) === 'predeclaration.not_found';
+}
+
+function readGoods(result) {
+  const body = result && result.response;
+  const piece = body && body.lo && body.lo.shipment && body.lo.shipment.containedPiece;
+  return (piece && piece[0] && piece[0].goodsDescription) || '';
+}
+
+// #415 回 202 後約 0.7 秒仍 not_found，約 1.3 秒才查得到。先等單出現再更新／刪除。
+async function waitUntilReadable(id, proxy) {
+  const gaps = [900, 800, 1200, 1500];
+  let last = null;
+  for (let i = 0; i < gaps.length; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, gaps[i]));
+    try {
+      last = await proxy({ api: '#402', params: { ra_reference_id: id } });
+    } catch (err) {
+      last = {
+        ok: false,
+        status: err && err.status ? err.status : 0,
+        error: { message: err && err.message ? err.message : '呼叫失敗' }
+      };
+    }
+    if (last && last.ok) return last;
+    if (!notFoundYet(last)) return last;
+  }
+  return last;
+}
+
+async function retrieveUpdated(id, proxy) {
+  const gaps = [0, 1000, 1500, 2000, 2500, 3000];
+  let last = null;
+  for (let i = 0; i < gaps.length; i += 1) {
+    if (gaps[i]) await new Promise((resolve) => setTimeout(resolve, gaps[i]));
+    try {
+      last = await proxy({ api: '#402', params: { ra_reference_id: id } });
+    } catch (err) {
+      last = {
+        ok: false,
+        status: err && err.status ? err.status : 0,
+        error: { message: err && err.message ? err.message : '呼叫失敗' }
+      };
+    }
+    if (readGoods(last) === 'BB') return last;
+    if (last && !last.ok && !notFoundYet(last)) return last;
+  }
+  return last;
+}
+
+// #403 用 #415 送出的同一份內容。補上 SIT 要求的 raCode／rfCode，並改貨名與件數，讓後面的 #402 看得出有更新。
+function updateBodyFromLite(liteBody) {
+  const body = liteBody && typeof liteBody === 'object' ? JSON.parse(JSON.stringify(liteBody)) : {};
+  const shipment = body.lo && body.lo.shipment;
+  const piece = shipment && Array.isArray(shipment.containedPiece) ? shipment.containedPiece[0] : null;
+  if (!shipment || !piece) return body;
+  piece.raCode = PIECE_RA_CODE;
+  piece.rfCode = PIECE_RF_CODE;
+  piece.goodsDescription = 'BB';
+  shipment.totalPieceCount = 12;
+  const qty = piece.containedItems && piece.containedItems[0] && piece.containedItems[0].quantity;
+  if (qty) qty.value = 12;
+  return body;
 }
 
 function shrink(value, depth) {
@@ -142,18 +229,22 @@ export async function runAllApis({ authTest, proxy, onStep }) {
   }));
   raRef = (pre.response && pre.response.ra_reference_id) || '';
 
-  const byRa = (api) => proxy({ api, params: { ra_reference_id: raRef } });
-  await step('#402', 'Retrieve Pre-Declaration', () => byRa('#402'));
-  await step('#403', 'Update Pre-Declaration', () => proxy({
-    api: '#403',
-    params: { ra_reference_id: raRef },
-    body: buildPreDeclarationPayload(exportOrder, { exportOrderReferenceNum: exportRef })
-  }));
-  await step('#410', 'Retrieve Truck Arrival', () => byRa('#410'));
-  await step('#411', 'Retrieve RCL', () => byRa('#411'));
-  await step('#412', 'Retrieve Flight Departure', () => byRa('#412'));
-  await step('#415', 'Create Lite Pre-Declaration', () => proxy({ api: '#415', body: lite }));
-  await step('#404', 'Delete Pre-Declaration', () => byRa('#404'));
+  const liteResult = await step('#415', 'Create Lite Pre-Declaration', () => proxy({ api: '#415', body: lite }));
+  // #401 在 SIT 常回 system_error、平台不存單。先等 #415 可查，再用還在的那筆單號。
+  // #410／#411／#412 優先用 #401 的 ra_reference_id，沒有就用 #415 的 documentId。
+  const liteId = (liteResult && liteResult.ok && submittedDocumentId(liteResult)) || '';
+  const liteBody = liteResult && liteResult.request && liteResult.request.body;
+  if (liteId) await waitUntilReadable(liteId, proxy);
+  const queryRef = raRef || liteId;
+  const byQuery = (api) => proxy({ api, params: { ra_reference_id: queryRef } });
+  await step('#410', 'Retrieve Truck Arrival', () => byQuery('#410'));
+  await step('#411', 'Retrieve RCL', () => byQuery('#411'));
+  await step('#412', 'Retrieve Flight Departure', () => byQuery('#412'));
+  const byLite = (api, extra) => proxy(Object.assign({ api, params: { ra_reference_id: liteId } }, extra));
+  await step('#403', 'Update Pre-Declaration', () => byLite('#403', { body: updateBodyFromLite(liteBody) }));
+  // #403 回 202 後內容不會立刻變。#402 重查到貨名已是 BB，或最多約 10 秒。
+  await step('#402', 'Retrieve Pre-Declaration', () => retrieveUpdated(liteId, proxy));
+  await step('#404', 'Delete Pre-Declaration', () => byLite('#404'));
   await step('#408', 'Delete Export Order', () => proxy({
     api: '#408',
     params: { export_order_reference_num: exportRef }
@@ -167,23 +258,27 @@ export async function runAllApis({ authTest, proxy, onStep }) {
 }
 
 function detailRow(item, index) {
-  const body = item && item.detail
-    ? resultHtml(item.detail)
-    : '<p class="hkia-muted">這次結果沒有留下明細。請再按一次「一次跑完全部 API」。</p>';
+  const body = item && item.skipped
+    ? `<p class="hkia-muted">${esc(item.message || '')}</p>`
+    : item && item.detail
+      ? resultHtml(item.detail)
+      : '<p class="hkia-muted">這次結果沒有留下明細。請再按一次「一次跑完全部 API」。</p>';
   return `<tr class="hkia-runall-detail" data-runall-detail="${index}"><td colspan="6">${body}</td></tr>`;
 }
 
 export function runAllHtml(run) {
   if (!run) return '';
   const items = run.items || [];
-  const pass = items.filter((item) => item.ok).length;
-  const fail = items.length - pass;
+  const required = items.filter((item) => !item.skipped);
+  const pass = required.filter((item) => item.ok).length;
+  const fail = required.length - pass;
+  const skipped = items.length - required.length;
   const total = RUN_ALL_STEPS.length;
   return `<section class="hkia-runall" data-runall>
     <div class="hkia-flow-head">
       <div>
         <h3>全部 API 結果</h3>
-        <p class="hkia-muted">${run.running ? `執行中 ${items.length} / ${total}` : `已跑完 ${items.length} 支`} · ${badge(`${pass} PASS`, 'ok')} ${badge(`${fail} FAIL`, fail ? 'error' : 'idle')} · 使用樣本 1（AAT Bulk） · 雙擊一列，在下面展開明細；再雙擊收起</p>
+        <p class="hkia-muted">${run.running ? `執行中 ${items.length} / ${total}` : `已跑完 ${items.length} 支`} · ${badge(`${pass} PASS`, 'ok')} ${badge(`${fail} FAIL`, fail ? 'error' : 'idle')}${skipped ? ` ${badge(`${skipped} 選用略過`, 'info')}` : ''} · 使用樣本 1（AAT Bulk） · #409 screeningMachine 28947 · 雙擊一列，在下面展開明細；再雙擊收起</p>
       </div>
     </div>
     <table class="hkia-table">
@@ -192,9 +287,9 @@ export function runAllHtml(run) {
         ${items.map((item, index) => `<tr data-runall-index="${index}" title="雙擊在這一列下面展開明細">
           <td class="hkia-mono">${esc(item.api)}</td>
           <td>${esc(item.name)}</td>
-          <td>${item.ok ? badge('PASS', 'ok') : badge('FAIL', 'error')}</td>
-          <td class="hkia-mono">${esc(item.status || 0)}</td>
-          <td class="hkia-mono">${esc(item.ms)} ms</td>
+          <td>${item.skipped ? badge('略過', 'info') : (item.ok ? badge('PASS', 'ok') : badge('FAIL', 'error'))}</td>
+          <td class="hkia-mono">${item.skipped ? '—' : esc(item.status || 0)}</td>
+          <td class="hkia-mono">${item.skipped ? '—' : `${esc(item.ms)} ms`}</td>
           <td>${esc(item.message || '')}</td>
         </tr>${detailRow(item, index)}`).join('')}
         ${run.running ? `<tr><td colspan="6" class="hkia-muted">下一支執行中…</td></tr>` : ''}

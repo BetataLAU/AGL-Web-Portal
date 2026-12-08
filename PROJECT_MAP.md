@@ -122,6 +122,7 @@
 | `js/hkia-cdp/ui.js` | 共用 UI（lint／result／snippets／toast／field） |
 | `js/hkia-cdp/flow.js` | Full Flow（#405→#409→#401）＋ Lite Flow（#415／#416）精靈 |
 | `js/hkia-cdp/query.js` | 查詢（#402／#406／#410／#411 PDF 預覽／#412）＋單號下拉 |
+| `js/hkia-cdp/sit-lookup.js` | **SIT 查詢**：MAWB／documentId／出口訂單號讀回 SIT；本機歷史把 MAWB 對回 documentId |
 | `js/hkia-cdp/learn.js` | 互動教學（架構／認證／Flow／Async／JSON 沙盒／錯誤碼搜尋） |
 | `css/hkia-cdp.css` | HKIA CDP 樣式 |
 | `css/xls-booking.css` | XLS Booking 樣式 |

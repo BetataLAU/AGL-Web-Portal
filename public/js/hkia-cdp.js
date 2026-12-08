@@ -7,6 +7,7 @@ import { COMPLETE_SAMPLES } from './hkia-cdp/presets.js';
 import { runAllApis, runAllHtml } from './hkia-cdp/run-all.js';
 import { PUBLIC_WEBHOOK_URL } from './hkia-cdp/public-url.js';
 import { createQueryState, renderQuery, mountQuery } from './hkia-cdp/query.js';
+import { createSitState, renderSit, mountSit } from './hkia-cdp/sit-lookup.js';
 import { renderLearn, mountLearn } from './hkia-cdp/learn.js';
 
 const TABS = [
@@ -14,6 +15,7 @@ const TABS = [
   { key: 'full', label: 'Full Flow', icon: 'fa-route' },
   { key: 'lite', label: 'Lite Flow', icon: 'fa-bolt' },
   { key: 'query', label: '查詢 / 追蹤', icon: 'fa-magnifying-glass' },
+  { key: 'sit', label: 'SIT 查詢', icon: 'fa-cloud' },
   { key: 'callback', label: 'Callback 監控', icon: 'fa-satellite-dish' },
   { key: 'settings', label: '設定', icon: 'fa-gear' },
   { key: 'learn', label: '教學', icon: 'fa-graduation-cap' }
@@ -34,7 +36,8 @@ const state = {
   tokenTick: 0,
   full: createFullState(),
   lite: createLiteState(),
-  query: createQueryState()
+  query: createQueryState(),
+  sit: createSitState()
 };
 
 let rootEl = null;
@@ -216,6 +219,7 @@ function tabHtml() {
   if (state.tab === 'full') return renderFull(state.full);
   if (state.tab === 'lite') return renderLite(state.lite);
   if (state.tab === 'query') return renderQuery(state.query, state.refs);
+  if (state.tab === 'sit') return renderSit(state.sit);
   if (state.tab === 'callback') return callbacksHtml();
   if (state.tab === 'settings') return settingsHtml();
   if (state.tab === 'learn') return renderLearn();
@@ -226,6 +230,7 @@ function mountActiveTab() {
   if (state.tab === 'full') { mountFull(getRoot(), ctx); return; }
   if (state.tab === 'lite') { mountLite(getRoot(), ctx); return; }
   if (state.tab === 'query') { mountQuery(getRoot(), ctx); return; }
+  if (state.tab === 'sit') { mountSit(getRoot(), ctx); return; }
   if (state.tab === 'learn') { mountLearn(getRoot()); return; }
   bindCommonPanel();
 }

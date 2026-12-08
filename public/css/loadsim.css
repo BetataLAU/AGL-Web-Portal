@@ -567,6 +567,7 @@
   cursor: grab;
   touch-action: none;
   user-select: none;
+  -webkit-touch-callout: none;
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -651,6 +652,13 @@
   overflow: hidden;
   /* 效能：把畫布每幀重繪的 paint 範圍鎖在容器內，避免整張卡片重新合成 */
   contain: layout paint;
+  /* iPad Safari 會忽略 <canvas> 自己的 touch-action，手指拖曳被外層捲動搶走。
+     寫在這個外框上才生效；JS 另外再用非被動 touchmove 擋一次。 */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
 }
 
 .loadsim-stage canvas {
@@ -660,6 +668,9 @@
   height: 100%;
   display: block;
   touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* ===== 貨物明細列（畫布下方；點一下 → 畫布上閃爍）===== */

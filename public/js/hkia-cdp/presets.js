@@ -110,7 +110,7 @@ export const PRESETS = [
     cargoType: 'BUK',
     complete: true,
     sampleNo: 1,
-    note: '完整測試樣本 1。MOCK 與 SIT 用同一份資料，依序做 #405 → #409 → #401。AAT 需要 securityStatus 與車牌。已附測試安檢圖。',
+    note: '完整測試樣本 1。MOCK 與 SIT 用同一份資料，依序做 #405 → #409 → #401（#409 screeningMachine 28947）。AAT 需要 securityStatus 與車牌。已附測試安檢圖。',
     build: () => base({
       ctoCode: 'AAT', cargoType: 'BUK', screeningMethod: 'RACSF',
       securityStatus: { statusCode: 'SPX', screeningMethod: 'RACSF' },
@@ -125,7 +125,7 @@ export const PRESETS = [
     cargoType: 'BUK',
     complete: true,
     sampleNo: 2,
-    note: '完整測試樣本 2。MOCK 與 SIT 用同一份資料，依序做 #405 → #409 → #401。CPSL 的 CX + BUK 需要 raCode / rfCode。已附測試安檢圖。',
+    note: '完整測試樣本 2。MOCK 與 SIT 用同一份資料，依序做 #405 → #409 → #401（#409 screeningMachine 28947）。CPSL 的 CX + BUK 需要 raCode / rfCode。已附測試安檢圖。',
     build: () => base({
       ctoCode: 'CPSL', cargoType: 'BUK', airlineCode: 'CX',
       seal: 'CX-SEAL-0001',
@@ -140,7 +140,7 @@ export const PRESETS = [
     cargoType: 'BUK',
     complete: true,
     sampleNo: 3,
-    note: '完整測試樣本 3。MOCK 與 SIT 用同一份資料，依序做 #405 → #409 → #401。HACTL 重量 1 位小數、體積 2 位小數、ASI 全大寫。已附測試安檢圖。',
+    note: '完整測試樣本 3。MOCK 與 SIT 用同一份資料，依序做 #405 → #409 → #401（#409 screeningMachine 28947）。HACTL 重量 1 位小數、體積 2 位小數、ASI 全大寫。已附測試安檢圖。',
     build: () => base({
       ctoCode: 'HACTL', cargoType: 'BUK', airlineCode: 'CX',
       vehicleRegistration: 'AB1234',

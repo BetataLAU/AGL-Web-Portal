@@ -19,7 +19,8 @@ import {
 } from './geometry.js';
 import {
   loadsimState, loadsimGetItem, loadsimPlaceItem, loadsimMoveItem, loadsimSelect,
-  loadsimUnplaceItem, loadsimRotateItem, loadsimUndo, loadsimEmit, loadsimDeleteItem
+  loadsimUnplaceItem, loadsimRotateItem, loadsimUndo, loadsimEmit, loadsimDeleteItem,
+  loadsimBoardItems
 } from './state.js';
 import {
   loadsimPointerToWorld, loadsimHitTest, loadsimGetLayout, loadsimGetViewMode,
@@ -587,7 +588,8 @@ function updateTempFromPointer(world) {
   const item = session.temp;
   const dims = session.dims || loadsimDimsOf(item);
   // 暫存的貨物不在板上 → 不列入「其他貨物」的重疊／支撐判定
-  const others = loadsimState.items.filter(other => other.placed && !other.staged && other.id !== item.id);
+  // 多 ULD：只跟「同一塊 ULD」上的貨物比對（其他板的貨物不在這塊板上）
+  const others = loadsimBoardItems().filter(other => other.id !== item.id);
   const is3d = world.panel === '3d';
 
   if (session.mode === 'move') {
@@ -713,7 +715,7 @@ export function rotateItemSafely(itemId) {
   }
 
   const candidate = { ...item, dims: { ...item.dims }, orient: (item.orient + 1) % 6 };
-  const others = loadsimState.items.filter(other => other.placed && other.id !== item.id);
+  const others = loadsimBoardItems().filter(other => other.id !== item.id);
   const report = loadsimEvaluatePlacement(candidate, spec, others, {
     allowOverhang: loadsimState.allowOverhang,
     requireSupport: loadsimState.requireSupport,
@@ -777,8 +779,7 @@ function nudgeSelectedItem(move) {
   }
 
   // 暫存的貨物不在板上 → 不列入重疊／支撐判定（與滑鼠拖曳相同）
-  const others = loadsimState.items.filter(other =>
-    other.placed && !other.staged && other.id !== item.id);
+  const others = loadsimBoardItems().filter(other => other.id !== item.id);
   const options = {
     allowOverhang: loadsimState.allowOverhang,
     requireSupport: loadsimState.requireSupport,

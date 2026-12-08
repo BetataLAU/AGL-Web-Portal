@@ -2,11 +2,19 @@
 // 重量一律 kg；體積以 cm³ 計算後換算 CBM（1 CBM = 1,000,000 cm³）
 import { loadsimDimsOf } from './geometry.js';
 
-export function loadsimSummarize(state, spec) {
+export function loadsimSummarize(state, spec, unitId) {
+  // 多 ULD（1–4 塊）：預設只統計「目前作用中的那一塊」；
+  // 要算別塊（ULD 總覽的迷你統計）就傳第三個參數 unitId。
+  const activeId = Number.isFinite(Number(unitId))
+    ? Number(unitId)
+    : (Number.isFinite(Number(state && state.activeUnitId)) ? Number(state.activeUnitId) : null);
+  const items = activeId != null
+    ? (state.items || []).filter(item => !item.unitId || Number(item.unitId) === activeId)
+    : (state.items || []);
   // 已裝＝在板上（不含暫存）；暫存＝拖出板外暫放；待裝＝還沒放上畫面的
-  const onBoard = state.items.filter(item => item.placed && !item.staged);
-  const staged = state.items.filter(item => item.placed && item.staged);
-  const pending = state.items.filter(item => !item.placed);
+  const onBoard = items.filter(item => item.placed && !item.staged);
+  const staged = items.filter(item => item.placed && item.staged);
+  const pending = items.filter(item => !item.placed);
 
   const cargoKg = onBoard.reduce((sum, item) => sum + (Number(item.weight) || 0), 0);
   const pendingKg = pending.reduce((sum, item) => sum + (Number(item.weight) || 0), 0);
@@ -28,7 +36,7 @@ export function loadsimSummarize(state, spec) {
   // 單件超過「單件重量上限」的貨物（含暫存，暫存也是要裝的貨）；沒勾選上限就不檢查
   const limit = state.itemMaxEnabled === false ? 0 : (Number(state.itemMaxKg) || 0);
   const heavy = limit > 0
-    ? state.items.filter(item => item.placed && (Number(item.weight) || 0) > limit)
+    ? items.filter(item => item.placed && (Number(item.weight) || 0) > limit)
     : [];
 
   return {

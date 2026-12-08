@@ -51,31 +51,61 @@ export function loadsimFormatPlanTime(iso) {
 }
 
 // ===== 彙總（清單顯示用；與畫布摘要同一套公式）=====
+// 多 ULD：合計全部 ULD（件數／重量／利用率＝Σ體積 ÷ Σ容積）
 export function loadsimPlanSummary(snapshot) {
   const safe = snapshot && typeof snapshot === 'object' ? snapshot : {};
   const items = Array.isArray(safe.items) ? safe.items : [];
-  const stateLike = {
-    items,
-    itemMaxEnabled: safe.itemMaxEnabled !== false,
-    itemMaxKg: Number(safe.itemMaxKg) || 0
+  const rawUnits = Array.isArray(safe.units) && safe.units.length
+    ? safe.units.slice(0, 4)
+    : [{ uldCode: safe.uldCode, plateType: safe.plateType, specOverrides: safe.specOverrides }];
+  const units = rawUnits.map((unit, index) => ({
+    id: index + 1,
+    uldCode: String((unit && unit.uldCode) || safe.uldCode || ''),
+    plateType: unit && unit.plateType === 'thick' ? 'thick' : 'thin',
+    specOverrides: unit && unit.specOverrides && typeof unit.specOverrides === 'object' ? unit.specOverrides : {}
+  }));
+  const totals = {
+    boardCount: 0,
+    stagedCount: 0,
+    pendingCount: 0,
+    cargoKg: 0,
+    grossKg: 0,
+    volumeCm3: 0,
+    capacityCm3: 0
   };
-  let spec = null;
-  try {
-    spec = loadsimGetSpec(safe.uldCode, safe.specOverrides || {}, { plateType: safe.plateType });
-  } catch (e) {
-    spec = null; // 板型代碼不存在（舊檔／手改 JSON）→ 還是能算件數與重量
-  }
-  const summary = loadsimSummarize(stateLike, spec);
+  units.forEach((unit) => {
+    let spec = null;
+    try {
+      spec = loadsimGetSpec(unit.uldCode, unit.specOverrides, { plateType: unit.plateType });
+    } catch (e) {
+      spec = null; // 板型代碼不存在（舊檔／手改 JSON）→ 還是能算件數與重量
+    }
+    // unitId 缺漏（舊存檔）一律視為第 1 塊 ULD
+    const unitItems = items.filter(item => (Number(item && item.unitId) || 1) === unit.id);
+    const summary = loadsimSummarize({ items: unitItems, itemMaxEnabled: safe.itemMaxEnabled, itemMaxKg: safe.itemMaxKg }, spec);
+    totals.boardCount += summary.count;
+    totals.stagedCount += summary.stagedCount;
+    totals.pendingCount += summary.pendingCount;
+    totals.cargoKg += summary.cargoKg;
+    totals.grossKg += summary.totalKg;
+    totals.volumeCm3 += summary.volumeCm3;
+    totals.capacityCm3 += summary.capacityCm3;
+  });
+  const utilPct = totals.capacityCm3
+    ? Math.min(999, (totals.volumeCm3 / totals.capacityCm3) * 100)
+    : 0;
   return {
-    uldCode: String(safe.uldCode || ''),
-    plateType: safe.plateType === 'thick' ? 'thick' : 'thin',
+    uldCode: units.length === 1 ? units[0].uldCode : `${units[0].uldCode} ×${units.length}`,
+    unitCodes: units.map(unit => unit.uldCode),
+    unitCount: units.length,
+    plateType: units[0].plateType,
     itemCount: items.length,
-    boardCount: summary.count,
-    stagedCount: summary.stagedCount,
-    pendingCount: summary.pendingCount,
-    totalKg: round1(summary.cargoKg),
-    grossKg: round1(summary.totalKg),
-    utilizationPct: round1(summary.utilPct)
+    boardCount: totals.boardCount,
+    stagedCount: totals.stagedCount,
+    pendingCount: totals.pendingCount,
+    totalKg: round1(totals.cargoKg),
+    grossKg: round1(totals.grossKg),
+    utilizationPct: round1(utilPct)
   };
 }
 
@@ -83,12 +113,14 @@ export function loadsimPlanSummary(snapshot) {
 export function loadsimPlanMetaText(plan) {
   if (!plan) return '';
   const code = plan.uldCode || plan.uld_code || '';
+  const unitCount = Number(plan.unitCount != null ? plan.unitCount : plan.unit_count) || 0;
   const boardCount = Number(plan.boardCount != null ? plan.boardCount : plan.board_count) || 0;
   const totalKg = Number(plan.totalKg != null ? plan.totalKg : plan.total_kg) || 0;
   const util = Number(plan.utilizationPct != null ? plan.utilizationPct : plan.utilization_pct) || 0;
   const savedAt = plan.savedAt || plan.saved_at || '';
   return [
     code || '未指定板型',
+    unitCount > 1 ? `${unitCount} 板` : '',
     `${boardCount} 件`,
     `${totalKg.toFixed(1)} kg`,
     `利用率 ${Math.round(util)}%`,

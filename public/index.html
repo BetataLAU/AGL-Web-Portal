@@ -429,16 +429,24 @@
                 <button type="button" class="loadsim-unit-btn active" data-unit="cm">cm</button>
                 <button type="button" class="loadsim-unit-btn" data-unit="in">inch</button>
               </div>
-              <button type="button" class="pill" id="loadsim-btn-plan-save" title="把目前這塊板存起來（本機，或登入 admin / staff 後存到雲端）">
+              <button type="button" class="pill" id="loadsim-btn-plan-save" title="把目前工作區的所有 ULD（1–4 塊）一起存起來（本機，或登入 admin / staff 後存到雲端）">
                 <i class="fa-solid fa-floppy-disk"></i> 存檔
               </button>
               <button type="button" class="pill" id="loadsim-btn-plan-open" title="載入之前存過的板｜匯出／匯入 JSON">
                 <i class="fa-solid fa-folder-open"></i> 我的存檔
               </button>
-              <button type="button" class="pill" id="loadsim-btn-clear" title="清空所有貨物">
+              <button type="button" class="pill" id="loadsim-btn-clear" title="清空「目前這塊 ULD」的所有貨物（其他 ULD 不動）">
                 <i class="fa-solid fa-broom"></i> 清空
               </button>
             </div>
+          </div>
+
+          <!-- ULD 分頁（1–4 塊）：每塊顯示迷你俯視圖＋件數／重量／利用率／超重警示，點一下切換主畫布 -->
+          <div class="loadsim-ulds" id="loadsim-ulds">
+            <div class="loadsim-ulds-list" id="loadsim-ulds-list" role="tablist" aria-label="ULD 清單（同一時間最多 4 塊）"></div>
+            <button type="button" class="pill loadsim-uld-add" id="loadsim-uld-add" title="再加一塊 ULD（最多 4 塊；各塊板型可不同）">
+              <i class="fa-solid fa-plus"></i> 新增 ULD
+            </button>
           </div>
 
           <div class="loadsim-body">

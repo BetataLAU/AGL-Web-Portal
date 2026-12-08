@@ -13,7 +13,10 @@ import {
   loadsimState, loadsimLoadStored, loadsimSave, loadsimOnChange, loadsimCreateItemsBatch, loadsimUpdateCargo,
   loadsimPendingItems, loadsimPlacedItems, loadsimBoardItems, loadsimSelect,
   loadsimDeleteItem, loadsimDeleteItems, loadsimUnplaceItem, loadsimClearAll, loadsimEmit,
-  loadsimGetItem, loadsimPlaceItem, loadsimSnapshot, loadsimApplySnapshot, loadsimPushHistory
+  loadsimGetItem, loadsimPlaceItem, loadsimSnapshot, loadsimApplySnapshot, loadsimPushHistory,
+  // 多 ULD（同一時間 1–4 塊）
+  LOADSIM_ULD_LIMIT, loadsimUnitList, loadsimActiveUnit, loadsimUnitById, loadsimActiveItems,
+  loadsimAddUnit, loadsimRemoveUnit, loadsimSetActiveUnit, loadsimCanAddUnit, loadsimAssignItemUnit
 } from './loadsim/state.js';
 import {
   loadsimLocalPlans, loadsimLocalSavePlan, loadsimLocalGetPlan, loadsimLocalRenamePlan,
@@ -188,16 +191,23 @@ export function setupLoadsimSection() {
     btnPlanSave: document.getElementById('loadsim-btn-plan-save'),
     btnPlanOpen: document.getElementById('loadsim-btn-plan-open'),
     itemLines: document.getElementById('loadsim-item-lines'),
-    hint: document.getElementById('loadsim-hint')
+    hint: document.getElementById('loadsim-hint'),
+    // 多 ULD 分頁
+    uldsList: document.getElementById('loadsim-ulds-list'),
+    btnAddUld: document.getElementById('loadsim-uld-add')
   };
 
   loadsimLoadStored();
-  if (!LOADSIM_ULD_SPECS.some(spec => spec.code === loadsimState.uldCode)) {
-    loadsimState.uldCode = LOADSIM_ULD_SPECS[0].code;
-  }
+  // 每一塊 ULD 的板型代碼都必須存在（舊存檔／手改 JSON 可能不存在）
+  loadsimUnitList().forEach(unit => {
+    if (!LOADSIM_ULD_SPECS.some(spec => spec.code === unit.uldCode)) {
+      unit.uldCode = LOADSIM_ULD_SPECS[0].code;
+    }
+  });
 
   buildUldSelect();
   wireToolbar();
+  wireUldTabs();
   wireForm();
   wirePendingList();
   wireItemLines();
@@ -416,13 +426,19 @@ function wireToolbar() {
 
   if (els.btnClear) {
     els.btnClear.addEventListener('click', () => {
-      if (!loadsimState.items.length) {
-        showToast('目前還沒有貨物');
+      const active = loadsimActiveUnit();
+      const count = loadsimActiveItems().length;
+      if (!count) {
+        showToast('這塊 ULD 還沒有貨物');
         return;
       }
-      if (!confirm('清空所有貨物？（清空後可用 Ctrl+Z 復原）')) return;
+      const total = loadsimUnitList().length;
+      const scope = total > 1
+        ? `清空 ULD ${active.id}（${active.uldCode}）的 ${count} 件貨物？其他 ULD 不受影響（清空後可用 Ctrl+Z 復原）`
+        : '清空所有貨物？（清空後可用 Ctrl+Z 復原）';
+      if (!confirm(scope)) return;
       loadsimClearAll();
-      showToast('已清空');
+      showToast(`已清空 ULD ${active.id}（${count} 件）`);
     });
   }
 
@@ -515,6 +531,220 @@ function wireToolbar() {
   // 存檔 / 載入（本機 ＋ 雲端 ＋ JSON）
   if (els.btnPlanSave) els.btnPlanSave.addEventListener('click', openSavePlanModal);
   if (els.btnPlanOpen) els.btnPlanOpen.addEventListener('click', openPlanListModal);
+}
+
+// ===== ULD 分頁（同一時間 1–4 塊；點一下切換主畫布）=====
+// 每塊的板型／板底／板型覆寫值各自獨立；貨物用 unitId 記歸屬，
+// 切換分頁只換「畫布／表單／待裝清單／摘要」，不動資料。
+function specOfUnit(unit) {
+  return loadsimGetSpec(unit.uldCode, unit.specOverrides, { plateType: unit.plateType });
+}
+
+function uldUnitItems(unitId) {
+  return loadsimState.items.filter(item => (Number(item.unitId) || 1) === Number(unitId));
+}
+
+// 迷你俯視圖：板底範圍（viewBox＝baseL × baseW cm）＋已上板貨物的位置與顏色
+function uldTopSvg(unit, spec) {
+  const baseL = Math.max(1, Number(spec && spec.baseL) || 1);
+  const baseW = Math.max(1, Number(spec && spec.baseW) || 1);
+  const board = uldUnitItems(unit.id).filter(item => item.placed && !item.staged).slice(0, 160);
+  const rects = board.map((item) => {
+    const d = loadsimDimsOf(item);
+    const x = Math.max(0, Math.min(baseL, Number(item.x) || 0));
+    const z = Math.max(0, Math.min(baseW, Number(item.z) || 0));
+    const w = Math.max(0, Math.min(baseL - x, d.x));
+    const h = Math.max(0, Math.min(baseW - z, d.z));
+    if (!(w > 0 && h > 0)) return '';
+    return `<rect x="${x.toFixed(2)}" y="${z.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" fill="${esc(item.color)}" fill-opacity="0.92"></rect>`;
+  }).filter(Boolean).join('');
+  return `<svg viewBox="0 0 ${baseL.toFixed(2)} ${baseW.toFixed(2)}" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">` +
+    `<rect class="loadsim-uld-top-base" x="0.75" y="0.75" width="${Math.max(0, baseL - 1.5).toFixed(2)}" height="${Math.max(0, baseW - 1.5).toFixed(2)}" rx="1"></rect>` +
+    `${rects}</svg>`;
+}
+
+function renderUldTabs() {
+  const list = els.uldsList;
+  if (!list) return;
+  const units = loadsimUnitList();
+  const activeId = Number(loadsimActiveUnit().id);
+
+  list.innerHTML = units.map((unit) => {
+    const spec = specOfUnit(unit);
+    const summary = loadsimSummarize(loadsimState, spec, unit.id);
+    const level = loadsimWeightLevel(summary);
+    const active = Number(unit.id) === activeId;
+    const pct = summary.maxKg ? Math.min(999, Math.round(summary.ratio * 100)) : 0;
+    const warn = summary.overKg > 0
+      ? `<span class="loadsim-uld-warn is-over">超重 +${summary.overKg.toFixed(1)} kg</span>`
+      : (level === 'warn'
+        ? `<span class="loadsim-uld-warn">接近上限 ${pct}%</span>`
+        : (summary.pendingCount
+          ? `<span class="loadsim-uld-meta">待裝 ${summary.pendingCount} 件</span>`
+          : ''));
+    const title = [
+      `ULD ${unit.id}｜${unit.uldCode}`,
+      `已裝 ${summary.count} 件 · 貨重 ${fmtKg(summary.cargoKg)} · 總重 ${fmtKg(summary.totalKg)} / ${summary.maxKg ? fmtKg(summary.maxKg) : '未設定'}（${pct}%）`,
+      `容積利用率 ${summary.utilPct.toFixed(0)}%`,
+      summary.pendingCount ? `待裝 ${summary.pendingCount} 件` : '',
+      '點一下切換到這塊板'
+    ].filter(Boolean).join('\n');
+    return `
+      <div class="loadsim-uld-tab${active ? ' is-active' : ''}" data-uld-id="${unit.id}" role="tab"
+        aria-selected="${active ? 'true' : 'false'}" tabindex="${active ? '0' : '-1'}" title="${esc(title)}">
+        <span class="loadsim-uld-top">${uldTopSvg(unit, spec)}</span>
+        <span class="loadsim-uld-info">
+          <span class="loadsim-uld-badge">ULD ${unit.id}</span>
+          <span class="loadsim-uld-code">${esc(unit.uldCode)}</span>
+          <span class="loadsim-uld-meta">${summary.count} 件 · ${fmtKg(summary.cargoKg)} · ${summary.utilPct.toFixed(0)}%</span>
+          ${warn}
+        </span>
+        ${units.length > 1
+          ? '<button type="button" class="loadsim-uld-remove" data-action="remove-uld" title="移除這塊 ULD（上面的貨物會一併刪除，可用 Ctrl+Z 復原）">✕</button>'
+          : ''}
+      </div>`;
+  }).join('');
+
+  if (els.btnAddUld) {
+    const full = !loadsimCanAddUnit();
+    els.btnAddUld.disabled = full;
+    els.btnAddUld.title = full
+      ? `最多同時處理 ${LOADSIM_ULD_LIMIT} 塊 ULD（要再加，請先移除一塊）`
+      : `再加一塊 ULD（目前 ${units.length} / ${LOADSIM_ULD_LIMIT} 塊）`;
+  }
+}
+
+function switchActiveUnit(id) {
+  if (Number(loadsimActiveUnit().id) === Number(id)) return;
+  if (editing.ids.length) exitEditMode(true, { focus: false });
+  if (!loadsimSetActiveUnit(id)) return;
+  buildUldSelect();
+  syncPlateButtons();
+  refreshUi();
+  scheduleRender();
+  const unit = loadsimActiveUnit();
+  showToast(`已切換到 ULD ${unit.id}（${unit.uldCode}）`, 'ok');
+}
+
+function addUnitFromButton() {
+  if (!loadsimCanAddUnit()) {
+    showToast(`最多同時處理 ${LOADSIM_ULD_LIMIT} 塊 ULD`);
+    return;
+  }
+  const unit = loadsimAddUnit();
+  if (!unit) return;
+  exitEditMode(true, { focus: false });
+  buildUldSelect();
+  syncPlateButtons();
+  refreshUi();
+  scheduleRender();
+  showToast(`已新增 ULD ${unit.id}（${unit.uldCode}）：板型可各自設定`, 'ok');
+}
+
+function removeUnitWithConfirm(id) {
+  const units = loadsimUnitList();
+  if (units.length <= 1) {
+    showToast('至少要保留一塊 ULD');
+    return;
+  }
+  const unit = loadsimUnitById(id);
+  if (!unit) return;
+  const count = uldUnitItems(id).length;
+  if (count && typeof confirm === 'function' &&
+    !confirm(`移除 ULD ${unit.id}（${unit.uldCode}）？上面的 ${count} 件貨物會一併刪除（可用 Ctrl+Z 復原）。`)) return;
+  const label = `ULD ${unit.id}（${unit.uldCode}）`;
+  if (!loadsimRemoveUnit(id)) return;
+  exitEditMode(true, { focus: false });
+  buildUldSelect();
+  syncPlateButtons();
+  refreshUi();
+  scheduleRender();
+  showToast(`已移除 ${label}`, 'ok');
+}
+
+function wireUldTabs() {
+  const list = els.uldsList;
+  if (list) {
+    list.addEventListener('click', (ev) => {
+      const target = ev.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const removeBtn = target.closest('[data-action="remove-uld"]');
+      if (removeBtn) {
+        ev.stopPropagation();
+        const tab = removeBtn.closest('[data-uld-id]');
+        if (tab) removeUnitWithConfirm(Number(tab.dataset.uldId));
+        return;
+      }
+      const tab = target.closest('[data-uld-id]');
+      if (tab) switchActiveUnit(Number(tab.dataset.uldId));
+    });
+
+    // 鍵盤：Enter／空白切換；← → 在分頁之間移動（符合 tablist 習慣）
+    list.addEventListener('keydown', (ev) => {
+      const target = ev.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const tab = target.closest('[data-uld-id]');
+      if (!tab) return;
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        switchActiveUnit(Number(tab.dataset.uldId));
+        return;
+      }
+      if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') {
+        const units = loadsimUnitList();
+        const index = units.findIndex(unit => Number(unit.id) === Number(tab.dataset.uldId));
+        if (index === -1) return;
+        ev.preventDefault();
+        const step = ev.key === 'ArrowRight' ? 1 : -1;
+        const next = units[(index + step + units.length) % units.length];
+        switchActiveUnit(next.id);
+        const nextTab = els.uldsList && els.uldsList.querySelector(`[data-uld-id="${next.id}"]`);
+        if (nextTab && typeof nextTab.focus === 'function') nextTab.focus();
+      }
+    });
+  }
+
+  const clearDropHint = () => {
+    if (!list || typeof list.querySelectorAll !== 'function') return;
+    list.querySelectorAll('.loadsim-uld-tab.is-drop-target').forEach(tab => {
+      tab.classList.remove('is-drop-target');
+    });
+  };
+
+  if (list) {
+    // 把明細列拖到分頁 → 移到那一塊 ULD
+    list.addEventListener('dragover', ev => {
+      const target = ev.target;
+      const tab = target && target.closest ? target.closest('[data-uld-id]') : null;
+      if (!tab) return;
+      if (ev.dataTransfer) {
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = 'move';
+      }
+      const current = list.querySelector('.loadsim-uld-tab.is-drop-target');
+      if (current && current !== tab) current.classList.remove('is-drop-target');
+      tab.classList.add('is-drop-target');
+    });
+    list.addEventListener('dragleave', ev => {
+      const target = ev.target;
+      const tab = target && target.closest ? target.closest('[data-uld-id]') : null;
+      if (tab && !tab.contains(ev.relatedTarget)) tab.classList.remove('is-drop-target');
+    });
+    list.addEventListener('drop', ev => {
+      const target = ev.target;
+      const tab = target && target.closest ? target.closest('[data-uld-id]') : null;
+      if (!tab) return;
+      ev.preventDefault();
+      clearDropHint();
+      const raw = ev.dataTransfer
+        ? (ev.dataTransfer.getData('application/x-loadsim-item') || ev.dataTransfer.getData('text/plain'))
+        : '';
+      const id = Number(raw);
+      if (id) moveItemToUnit(id, Number(tab.dataset.uldId));
+    });
+  }
+
+  if (els.btnAddUld) els.btnAddUld.addEventListener('click', addUnitFromButton);
 }
 
 // 視圖切換：3D（預設）↔ 2D 剖面
@@ -792,8 +1022,9 @@ function loadCargoGroupIntoForm(id) {
   const item = loadsimGetItem(id);
   if (!item) return;
   const mawb = String(item.mawb || '').trim();
+  // 同一個 MAWB 的多種尺寸（只在目前這塊 ULD 內；不同 ULD 各自獨立）
   const group = mawb
-    ? loadsimState.items.filter(other => String(other.mawb || '').trim() === mawb)
+    ? loadsimActiveItems().filter(other => String(other.mawb || '').trim() === mawb)
     : [item];
   loadCargoIntoForm(group.map(entry => entry.id));
 }
@@ -940,7 +1171,7 @@ function autoPlaceItem(id) {
   const spec = currentSpec();
   const item = loadsimGetItem(id);
   if (!item) return;
-  const found = loadsimFindAutoPlacement(item, spec, loadsimState.items, {
+  const found = loadsimFindAutoPlacement(item, spec, loadsimBoardItems(), {
     allowOverhang: loadsimState.allowOverhang,
     requireSupport: loadsimState.requireSupport,
     supportMinPct: loadsimState.supportMinPct,
@@ -1060,7 +1291,7 @@ function loadsimPlacementInfo(item) {
   if (item.staged) {
     return { ok: true, fits: true, overlaps: [], overflows: [], supported: true, overhangMax: 0 };
   }
-  const others = loadsimState.items.filter(other => other.placed && !other.staged && other.id !== item.id);
+  const others = loadsimBoardItems().filter(other => other.id !== item.id);
   return loadsimEvaluatePlacement(item, spec, others, {
     allowOverhang: loadsimState.allowOverhang,
     requireSupport: loadsimState.requireSupport,
@@ -1106,6 +1337,9 @@ function wireItemLines() {
       : null;
     if (!closest) return;
 
+    // ③ 移到其他 ULD 的下拉（給 change 處理，不要當成點列）
+    if (target && String(target.tagName || '').toUpperCase() === 'SELECT') return;
+
     // ① 排序圖示
     const sortBtn = closest('[data-sort]');
     if (sortBtn && sortBtn.dataset && sortBtn.dataset.sort) {
@@ -1132,6 +1366,40 @@ function wireItemLines() {
     highlightItem(rowId);
     loadCargoGroupIntoForm(rowId);
   });
+
+  // 下拉選「ULD n」→ 把該件移到那一塊（會變回待裝）
+  box.addEventListener('change', ev => {
+    const target = ev.target;
+    const isMoveSelect = target && String(target.tagName || '').toUpperCase() === 'SELECT' &&
+      target.dataset && target.dataset.action === 'move-unit';
+    if (!isMoveSelect) return;
+    const unitId = Number(target.value);
+    target.value = '';
+    if (!unitId) return;
+    const row = target.dataset.id
+      ? { dataset: { id: target.dataset.id } }
+      : (typeof target.closest === 'function' ? target.closest('[data-id]') : null);
+    const id = row && row.dataset ? Number(row.dataset.id) : 0;
+    if (id) moveItemToUnit(id, unitId);
+  });
+
+  // 整列拖到上面的 ULD 分頁（= 移到那一塊）
+  box.addEventListener('dragstart', ev => {
+    const target = ev.target;
+    const row = target && target.closest ? target.closest('.loadsim-line[data-id]') : null;
+    if (!row) return;
+    if (target.closest && target.closest('select, button')) {
+      ev.preventDefault();
+      return;
+    }
+    const id = Number(row.dataset.id);
+    if (!id) return;
+    if (ev.dataTransfer) {
+      ev.dataTransfer.effectAllowed = 'move';
+      ev.dataTransfer.setData('text/plain', String(id));
+      ev.dataTransfer.setData('application/x-loadsim-item', String(id));
+    }
+  });
 }
 
 // 刪除後讓上方貨物「物理地」落下（item 10）
@@ -1156,10 +1424,32 @@ function deleteItemWithSettle(id) {
   settleAfterRemoval(1);
 }
 
+// 把一件貨物移到另一塊 ULD（會變回「待裝」，到那一塊板再放；來源那一塊上方的貨物會落下）
+function moveItemToUnit(itemId, targetUnitId) {
+  const item = loadsimGetItem(itemId);
+  const target = loadsimUnitById(targetUnitId);
+  if (!item || !target) return false;
+  const fromId = Number(item.unitId) || 1;
+  if (fromId === Number(target.id)) return false;
+  if (editing.ids.length) exitEditMode(true, { focus: false });
+  if (!loadsimAssignItemUnit(item.id, target.id)) return false;
+  loadsimSettleBoard({
+    requireSupport: loadsimState.requireSupport,
+    supportMinPct: loadsimState.supportMinPct,
+    supportAreaEnabled: loadsimState.supportAreaEnabled,
+    unitId: fromId
+  });
+  refreshUi();
+  scheduleRender();
+  showToast(`#${item.id} 已移到 ULD ${target.id}（${target.uldCode}）`, 'ok');
+  return true;
+}
+
 function deleteMawbWithSettle(mawb) {
   const key = String(mawb || '').trim();
   if (!key) return;
-  const ids = loadsimState.items
+  // 只刪「目前這塊 ULD」上這個 MAWB 的尺寸（其他 ULD 不動）
+  const ids = loadsimActiveItems()
     .filter(item => String(item.mawb || '').trim() === key)
     .map(item => item.id);
   if (!ids.length) return;
@@ -1322,13 +1612,31 @@ function lineGroups(items) {
 function renderItemLines() {
   const box = els.itemLines;
   if (!box) return;
-  const items = loadsimState.items;
+  // 多 ULD：最後一欄要多一個「移到其他 ULD」下拉（CSS 靠這個 class 加寬）
+  const allUnits = loadsimUnitList();
+  if (box.classList && typeof box.classList.toggle === 'function') {
+    box.classList.toggle('is-multi-uld', allUnits.length > 1);
+  }
+  // 只列「目前這塊 ULD」的貨物（其他塊的貨物在各自的分頁）
+  const items = loadsimActiveItems();
   if (!items.length) {
     box.innerHTML = '<div class="loadsim-line-empty">新增貨物後，這裡會列出每一件的尺寸／重量／MAWB 與狀態（點一下 → 畫布上閃爍；右端可刪除單筆尺寸或整個 MAWB）</div>';
     return;
   }
   const unit = loadsimState.unit;
   const label = loadsimUnitLabel(unit);
+  // 多 ULD：每一列多一個「移到其他 ULD」的下拉（也可直接把整列拖到上面的 ULD 分頁）
+  const activeId = Number(loadsimActiveUnit().id);
+  const moveSelect = (item) => {
+    if (allUnits.length < 2) return '';
+    const others = allUnits.filter(u => Number(u.id) !== activeId);
+    if (!others.length) return '';
+    return `<select class="loadsim-line-move" data-action="move-unit" data-id="${item.id}"
+      title="移到其他 ULD（會變回待裝，到那塊板再放）" aria-label="把 #${item.id} 移到其他 ULD">
+      <option value="">⇄</option>
+      ${others.map(u => `<option value="${u.id}">ULD ${u.id}</option>`).join('')}
+    </select>`;
+  };
 
   const rows = [];
   lineGroups(items).forEach(group => {
@@ -1352,7 +1660,8 @@ function renderItemLines() {
       rows.push(`
       <div class="${classes}" data-id="${item.id}"${group.mawb ? ` data-mawb="${esc(group.mawb)}"` : ''}
         role="button" tabindex="0" style="--loadsim-color:${esc(item.color)}"
-        title="點一下 → 在畫布上閃爍標示${over.text ? `（出界 ${over.text}）` : ''}">
+        ${allUnits.length > 1 ? 'draggable="true"' : ''}
+        title="點一下 → 在畫布上閃爍標示${over.text ? `（出界 ${over.text}）` : ''}${allUnits.length > 1 ? '；也可以整列拖到上面的 ULD 分頁' : ''}">
         <span class="loadsim-line-dot"></span>
         <span class="loadsim-line-id">#${item.id}</span>
         <span class="loadsim-line-name">${isChild ? '↳ ' : ''}${esc(item.name)}</span>
@@ -1363,6 +1672,7 @@ function renderItemLines() {
         <span class="loadsim-line-over">${over.text}</span>
         <span class="loadsim-line-state">${stateText}</span>
         <span class="loadsim-line-actions">
+          ${moveSelect(item)}
           <button type="button" class="loadsim-line-del" data-action="delete-item" title="刪除這一筆尺寸">✕</button>
           ${isParent
             ? `<button type="button" class="loadsim-line-del" data-action="delete-mawb" title="刪除整個 MAWB（${esc(group.mawb)}）的所有尺寸">🗑</button>`
@@ -1401,6 +1711,7 @@ function renderItemLines() {
 
 // ===== 畫面更新（清單 / 摘要 / 畫布）=====
 function refreshUi() {
+  renderUldTabs();
   renderPendingList();
   renderItemLines();
   renderSummary();
@@ -1529,6 +1840,7 @@ function renderSummary() {
   const noteHtml = `
     <div class="loadsim-summary-note">
       ${spec.note ? `板型：${esc(spec.code)}｜${esc(spec.note)}` : `板型：${esc(spec.code)}｜${esc(spec.name)}`}
+      ${loadsimUnitList().length > 1 ? `｜目前 ULD ${loadsimActiveUnit().id} / ${loadsimUnitList().length}（其他 ULD 的貨物已保留）` : ''}
       ${spec.maxGrossKg ? '' : '｜最大總重未設定，請按「板型設定」填寫'}
       ｜長度單位：${loadsimUnitLabel(unit)}｜重量：kg
     </div>
@@ -1627,7 +1939,8 @@ function renderCanvas() {
     height: cssH,
     spec: currentSpec(),
     unit: loadsimState.unit,
-    items: loadsimState.items,
+    // 畫布只畫「目前作用中的那一塊 ULD」的貨物（其他塊的貨物資料保留，切分頁就回來）
+    items: loadsimActiveItems(),
     preview: loadsimGetPreview(),
     hoverId: loadsimGetHoverId(),
     selectedId: loadsimState.selectedId,
@@ -1800,9 +2113,13 @@ function applyPlanSnapshot(snapshot, label) {
     showToast('存檔內容無法讀取');
     return false;
   }
-  if (!LOADSIM_ULD_SPECS.some(spec => spec.code === loadsimState.uldCode)) {
-    loadsimState.uldCode = LOADSIM_ULD_SPECS[0].code;
-  }
+  // 每一塊 ULD 的板型代碼都必須存在（舊檔／手改 JSON 可能不存在）
+  loadsimUnitList().forEach(unit => {
+    if (!LOADSIM_ULD_SPECS.some(spec => spec.code === unit.uldCode)) {
+      unit.uldCode = LOADSIM_ULD_SPECS[0].code;
+    }
+  });
+  exitEditMode(true, { focus: false });
   // 單位、板底按鈕與輸入框 step 都要跟著換（refreshUi 不會處理這兩組）
   els.unitButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.unit === loadsimState.unit));
   applyUnitLabels();
@@ -1811,7 +2128,9 @@ function applyPlanSnapshot(snapshot, label) {
   loadsimSave();
   refreshUi();
   scheduleRender();
-  showToast(`${label ? `「${label}」` : ''}已載入 ${loadsimState.items.length} 件（${loadsimState.uldCode}）；Ctrl+Z 可復原`, 'ok');
+  const unitCount = loadsimUnitList().length;
+  const unitText = unitCount > 1 ? `${unitCount} 塊 ULD` : loadsimState.uldCode;
+  showToast(`${label ? `「${label}」` : ''}已載入 ${loadsimState.items.length} 件（${unitText}）；Ctrl+Z 可復原`, 'ok');
   return true;
 }
 
@@ -1830,11 +2149,11 @@ function openSavePlanModal() {
       <input id="loadsim-plan-name" type="text" maxlength="${LOADSIM_PLAN_NAME_MAX}"
         value="${esc(loadsimPlanDefaultName(snapshot))}" placeholder="例如 11/07 CX1234 板 A" />
     </label>
-    <p class="loadsim-modal-note">存檔內容：板型、板底（厚／薄）、單位、貨物尺寸・重量・擺位・旋轉、檢查選項與板型設定覆蓋值（重量／利用率載入後重算）。</p>
+    <p class="loadsim-modal-note">存檔內容：1–4 塊 ULD（每塊的板型、板底、板型設定覆寫值）、單位、貨物尺寸・重量・擺位・旋轉、檢查選項（重量／利用率載入後重算）。</p>
     <p class="loadsim-modal-note" id="loadsim-plan-cloud-note">雲端存檔：檢查登入狀態…</p>`;
 
   const modal = openModal({
-    title: '💾 儲存這塊板',
+    title: '💾 儲存目前的 ULD',
     body,
     actions: [
       { label: '存到本機', className: 'pill btn-primary', onClick: () => savePlanLocally(modal, body) },
@@ -2032,7 +2351,7 @@ async function loadPlanById(scope, id, modal, body) {
     return;
   }
   if (loadsimState.items.length && typeof confirm === 'function' &&
-    !confirm(`載入「${name}」會取代目前這塊板（載入後可按 Ctrl+Z 復原），繼續？`)) return;
+    !confirm(`載入「${name}」會取代目前整個工作區（1–4 塊 ULD；載入後可按 Ctrl+Z 復原），繼續？`)) return;
   if (modal && modal.close) modal.close();
   applyPlanSnapshot(snapshot, name);
 }
@@ -2126,7 +2445,7 @@ function importPlanFile(fileInput, modal) {
       return;
     }
     if (loadsimState.items.length && typeof confirm === 'function' &&
-      !confirm(`匯入「${parsed.name}」會取代目前這塊板（可用 Ctrl+Z 復原），繼續？`)) return;
+      !confirm(`匯入「${parsed.name}」會取代目前整個工作區（1–4 塊 ULD；可用 Ctrl+Z 復原），繼續？`)) return;
     if (modal && modal.close) modal.close();
     applyPlanSnapshot(parsed.snapshot, parsed.name);
   };

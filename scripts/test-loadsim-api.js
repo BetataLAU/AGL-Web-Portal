@@ -232,6 +232,7 @@ const SNAPSHOT = {
     const newUser = await req('POST', '/api/auth/users', {
       company_id: companyId,
       user_id: 'loadsimcust',
+      email: 'loadsimcust@example.com',
       password: CUSTOMER_PASSWORD,
       display_name: '模擬裝板測試客戶',
       role: 'customer'

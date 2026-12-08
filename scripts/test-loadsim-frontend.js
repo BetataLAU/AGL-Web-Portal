@@ -118,7 +118,8 @@ function getEl(id, tag = 'div') {
   'loadsim-btn-image', 'loadsim-btn-spec', 'loadsim-btn-clear', 'loadsim-strict-overhang',
   'loadsim-require-support', 'loadsim-support-min', 'loadsim-item-max', 'loadsim-btn-reset-view', 'loadsim-hint',
   'loadsim-support-area-enabled', 'loadsim-item-max-enabled', 'loadsim-btn-cancel-edit', 'loadsim-edit-hint',
-  'loadsim-btn-plan-save', 'loadsim-btn-plan-open'
+  'loadsim-btn-plan-save', 'loadsim-btn-plan-open',
+  'loadsim-ulds-list', 'loadsim-uld-add'
 ].forEach(id => getEl(id));
 
 getEl('loadsim-uld-select', 'input');
@@ -244,6 +245,21 @@ function clickPendingAction(id, action) {
 
 function submitItemForm() {
   getEl('loadsim-item-form').fire('submit', { preventDefault() {} });
+}
+
+// ULD 分頁（1–4 塊）的點擊模擬：切換分頁 / 按 ✕ 移除
+function clickUldTab(id) {
+  const tab = { dataset: { uldId: String(id) } };
+  const target = { closest: sel => (sel === '[data-uld-id]' ? tab : null) };
+  getEl('loadsim-ulds-list').fire('click', { target });
+}
+
+function clickRemoveUld(id) {
+  const tab = { dataset: { uldId: String(id) } };
+  const btn = { dataset: { action: 'remove-uld' } };
+  btn.closest = sel => (sel === '[data-action="remove-uld"]' ? btn : (sel === '[data-uld-id]' ? tab : null));
+  const target = { closest: sel => (sel === '[data-action="remove-uld"]' ? btn : null) };
+  getEl('loadsim-ulds-list').fire('click', { target, stopPropagation() {} });
 }
 
 (async () => {
@@ -1808,6 +1824,132 @@ function submitItemForm() {
   (globalListeners.get('pointerup') || []).slice().forEach(fn => fn({
     pointerType: 'touch', pointerId: 97, clientX: 8, clientY: 8
   }));
+
+  // ===== 35. 多 ULD（同一時間 1–4 塊）=====
+  stateModule.loadsimApplySnapshot({
+    app: 'agl-loadsim', version: 2, unit: 'cm', uldCode: 'Q7-00', plateType: 'thin', items: [], seq: 1
+  });
+  stateModule.loadsimEmit();
+  const uldsHtml = () => getEl('loadsim-ulds-list').innerHTML;
+
+  check('35.1 預設 1 塊 ULD，分頁列有 ULD 1／板型／迷你俯視圖',
+    state.units.length === 1 && uldsHtml().includes('ULD 1') &&
+    uldsHtml().includes('<svg') && uldsHtml().includes('Q7-00'));
+
+  getEl('loadsim-uld-add').fire('click', {});
+  check('35.2 按「新增 ULD」→ 2 塊，作用中切到新的一塊',
+    state.units.length === 2 && state.activeUnitId === 2 && state.units[1].uldCode === 'Q7-00',
+    `units=${state.units.length} active=${state.activeUnitId}`);
+  check('35.3 分頁列標出作用中的 ULD（is-active）且板型欄位同步',
+    uldsHtml().includes('is-active') && String(uldInput.value).startsWith('Q7-00'));
+
+  getEl('loadsim-item-name').value = 'B2';
+  submitItemForm();
+  const unit2Item = state.items[state.items.length - 1];
+  check('35.4 新貨物歸到目前作用中的 ULD（ULD 2）',
+    !!unit2Item && unit2Item.unitId === 2 && stateModule.loadsimActiveItems().length === 1,
+    unit2Item ? `unitId=${unit2Item.unitId}` : 'no item');
+
+  clickUldTab(1);
+  check('35.5 切換到 ULD 1 → 待裝清單看不到 ULD 2 的貨物',
+    state.activeUnitId === 1 && stateModule.loadsimPendingItems().length === 0 &&
+    !getEl('loadsim-pending').innerHTML.includes(`data-id="${unit2Item.id}"`));
+
+  getEl('loadsim-item-name').value = 'A1box';
+  submitItemForm();
+  const unit1Item = state.items[state.items.length - 1];
+  clickPendingCard(unit1Item.id);
+  check('35.6 ULD 1 的貨物上板；ULD 2 的貨物不受影響（各自獨立）',
+    stateModule.loadsimBoardItems().length === 1 &&
+    state.items.filter(item => item.unitId === 2 && !item.placed).length === 1 &&
+    uldsHtml().includes('1 件'));
+
+  clickUldTab(2);
+  clickPendingCard(unit2Item.id);
+  check('35.7 切到 ULD 2 上板 → 摘要只算這一塊的貨',
+    stateModule.loadsimBoardItems().length === 1 &&
+    state.items.filter(item => item.unitId === 1 && item.placed && !item.staged).length === 1 &&
+    getEl('loadsim-summary-top').innerHTML.includes('已裝 <strong>1</strong> 件'));
+
+  const snapMulti = stateModule.loadsimSnapshot();
+  check('35.8 存檔快照包含 2 塊 ULD＋activeUnitId＋每件貨物的 unitId',
+    snapMulti.version === 2 && snapMulti.units.length === 2 && snapMulti.activeUnitId === 2 &&
+    snapMulti.items.every(item => item.unitId === 1 || item.unitId === 2));
+
+  clickRemoveUld(2);
+  check('35.9 移除 ULD 2 → 回到 1 塊，該塊貨物一併刪除',
+    state.units.length === 1 && state.activeUnitId === 1 &&
+    state.items.every(item => (Number(item.unitId) || 1) === 1),
+    `units=${state.units.length} items=${state.items.length}`);
+
+  stateModule.loadsimApplySnapshot(snapMulti);
+  stateModule.loadsimEmit();
+  check('35.10 載入多 ULD 快照 → 分頁列 2 塊、作用中的 ULD 還原',
+    state.units.length === 2 && state.activeUnitId === 2 &&
+    uldsHtml().includes('ULD 2') && uldsHtml().includes('ULD 1'));
+
+  getEl('loadsim-uld-add').fire('click', {});
+  getEl('loadsim-uld-add').fire('click', {});
+  check('35.11 最多 4 塊：第 4 塊後「新增 ULD」變 disabled',
+    state.units.length === 4 && getEl('loadsim-uld-add').disabled === true,
+    `units=${state.units.length} disabled=${getEl('loadsim-uld-add').disabled}`);
+  getEl('loadsim-uld-add').fire('click', {});
+  check('35.12 已滿時再按「新增 ULD」不會超過 4 塊', state.units.length === 4);
+
+  clickUldTab(3);
+  check('35.13 點分頁切換 → 作用中的 ULD 換人（aria-selected 同步）',
+    state.activeUnitId === 3 && uldsHtml().includes('aria-selected="true"'));
+
+  // 35.14～ 貨物在 ULD 之間搬移（明細列的下拉／把整列拖到分頁）
+  clickUldTab(1);
+  const linesEl = getEl('loadsim-item-lines');
+  const linesHtml = () => String(linesEl.innerHTML);
+  check('35.14 多 ULD 時明細列有「移到其他 ULD」下拉（不含自己那一塊）',
+    linesEl.classList.contains('is-multi-uld') && linesHtml().includes('data-action="move-unit"') &&
+    !linesHtml().includes('<option value="1">') && linesHtml().includes('<option value="2">'),
+    linesHtml().slice(0, 80));
+
+  const moveId = state.items.find(item => (Number(item.unitId) || 1) === 1).id;
+  const fakeRow = { dataset: { id: String(moveId) } };
+  linesEl.fire('change', {
+    target: {
+      value: '2', tagName: 'SELECT', dataset: { action: 'move-unit', id: String(moveId) },
+      closest: sel => (sel === '[data-id]' ? fakeRow : null)
+    }
+  });
+  const movedItem = state.items.find(item => item.id === moveId);
+  check('35.15 下拉選 ULD 2 → 改歸屬、變回待裝（不會直接放上板）',
+    !!movedItem && movedItem.unitId === 2 && !movedItem.placed && !movedItem.staged,
+    movedItem ? `unitId=${movedItem.unitId} placed=${movedItem.placed}` : 'no item');
+  check('35.16 來源那一塊的明細列不再列出這件',
+    stateModule.loadsimActiveItems().every(item => item.id !== moveId));
+
+  clickUldTab(2);
+  check('35.17 切到 ULD 2 → 這件出現在待裝清單',
+    stateModule.loadsimPendingItems().some(item => item.id === moveId));
+
+  getEl('loadsim-ulds-list').fire('drop', {
+    preventDefault() {},
+    dataTransfer: { getData: () => String(moveId) },
+    target: { closest: sel => (sel === '[data-uld-id]' ? { dataset: { uldId: '1' } } : null) }
+  });
+  const droppedItem = state.items.find(item => item.id === moveId);
+  check('35.18 把明細列拖到 ULD 1 分頁 → 移到那一塊（變回待裝）',
+    !!droppedItem && droppedItem.unitId === 1 && !droppedItem.placed,
+    droppedItem ? `unitId=${droppedItem.unitId}` : 'no item');
+
+  stateModule.loadsimApplySnapshot({
+    app: 'agl-loadsim', version: 2, unit: 'cm', uldCode: 'Q7-00', plateType: 'thin',
+    items: [{
+      id: 1, name: 'Solo', dims: { l: 10, w: 10, h: 10 }, weight: 1, color: '#2563eb',
+      orient: 0, placed: false, staged: false, x: 0, y: 0, z: 0, unitId: 1
+    }],
+    seq: 2
+  });
+  stateModule.loadsimEmit();
+  check('35.19 只有 1 塊 ULD 時不顯示「移到其他 ULD」（介面維持原樣）',
+    state.units.length === 1 && !linesEl.classList.contains('is-multi-uld') &&
+    !linesHtml().includes('move-unit'));
 
   console.log(`\n===== 完成：PASS ${passCount} / FAIL ${failCount} =====`);
   if (failCount > 0) process.exitCode = 1;

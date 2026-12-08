@@ -2,7 +2,7 @@
 // 需求：貨物消失時，如果下方還有貨物，要物理地掉到合理的位置（不會往上跳）。
 // 作法：只考慮「目前底面以下（含）」的支撐面，由低到高逐件重算，
 //       避免上層先掉穿下層（下層先落定，上層再依它重算）。
-import { loadsimState } from './state.js';
+import { loadsimState, loadsimActiveUnit } from './state.js';
 import { loadsimExtents, loadsimSupportRatio, loadsimSupportMinRatio } from './geometry.js';
 
 const EPS = 1e-6;
@@ -47,12 +47,19 @@ export function loadsimFallHeight(item, others, options = {}) {
 }
 
 // 整板重新落下（刪除貨物後呼叫）：回傳有移動的件數
+// 多 ULD：預設只處理「目前作用中的那一塊」（其他塊的貨物不在同一塊板上，不能當支撐）
+// options.unitId 可指定要重算哪一塊（例如把貨物搬到別塊後，讓來源那一塊落下）
 export function loadsimSettleBoard(options = {}) {
-  const board = loadsimState.items.filter(item => item.placed && !item.staged);
+  const requested = Number(options.unitId);
+  const activeId = Number.isFinite(requested) && requested > 0
+    ? requested
+    : Number(loadsimActiveUnit().id);
+  const all = loadsimState.items.filter(item => (Number(item.unitId) || 1) === activeId);
+  const board = all.filter(item => item.placed && !item.staged);
   const ordered = board.slice().sort((a, b) => (a.y - b.y) || (a.id - b.id));
   let changed = 0;
   ordered.forEach(item => {
-    const y = loadsimFallHeight(item, loadsimState.items, options);
+    const y = loadsimFallHeight(item, all, options);
     if (Math.abs(y - item.y) > 1e-6) {
       item.y = y;
       changed += 1;

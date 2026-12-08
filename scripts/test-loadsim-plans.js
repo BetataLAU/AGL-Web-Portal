@@ -94,8 +94,12 @@ const BOARD_SNAPSHOT = {
   state.seq = 5;
 
   const snapshot = stateModule.loadsimSnapshot();
-  check('1.1 快照帶 app / version / savedAt',
-    snapshot.app === 'agl-loadsim' && snapshot.version === 1 && !!snapshot.savedAt);
+  check('1.1 快照帶 app / version / savedAt（version 2＝多 ULD）',
+    snapshot.app === 'agl-loadsim' && snapshot.version === 2 && !!snapshot.savedAt);
+  check('1.1b 快照帶 units（1–4 塊）與 activeUnitId',
+    Array.isArray(snapshot.units) && snapshot.units.length === 1 &&
+    snapshot.units[0].uldCode === 'Q7-00' && snapshot.activeUnitId === 1,
+    `units=${snapshot.units.length} active=${snapshot.activeUnitId}`);
   check('1.2 快照包含板型、板底、單位與 4 筆貨物',
     snapshot.uldCode === 'Q7-00' && snapshot.plateType === 'thick' && snapshot.unit === 'in' && snapshot.items.length === 4);
 
@@ -312,6 +316,129 @@ const BOARD_SNAPSHOT = {
     /app\.use\('\/api\/loadsim',\s*requireRole\('admin', 'staff'\)/.test(serverSrc));
   check('6.5 database.js 建 loadsim_plans 表（含 snapshot 與 saved_at）',
     /CREATE TABLE IF NOT EXISTS loadsim_plans/.test(dbSrc) && dbSrc.includes('snapshot TEXT') && dbSrc.includes('saved_at TEXT'));
+  check('6.6 index.html 有 ULD 分頁列（#loadsim-ulds-list / 新增 ULD 按鈕）',
+    html.includes('id="loadsim-ulds-list"') && html.includes('id="loadsim-uld-add"'));
+  check('6.7 loadsim.css 有 ULD 分頁樣式（.loadsim-uld-tab / 迷你俯視圖）',
+    css.includes('.loadsim-uld-tab') && css.includes('.loadsim-uld-top') && css.includes('.loadsim-uld-add'));
+  check('6.8 loadsim.js 有切換／新增／移除 ULD 的處理',
+    loadsimSrc.includes('renderUldTabs') && loadsimSrc.includes('switchActiveUnit') &&
+    loadsimSrc.includes('addUnitFromButton') && loadsimSrc.includes('removeUnitWithConfirm'));
+
+  // ===== 7. 多 ULD（同一時間 1–4 塊）=====
+  const mk = over => Object.assign({
+    name: 'C', mawb: '', dims: { l: 100, w: 100, h: 100 }, weight: 100,
+    color: '#2563eb', orient: 0, x: 0, y: 0, z: 0, placed: false, staged: false
+  }, over || {});
+  const MULTI_SNAPSHOT = {
+    app: 'agl-loadsim',
+    version: 2,
+    savedAt: '2026-12-08T02:00:00.000Z',
+    unit: 'cm',
+    uldCode: 'A1',
+    plateType: 'thick',
+    units: [
+      { id: 1, uldCode: 'Q7-00', plateType: 'thin', specOverrides: { 'Q7-00': { maxGrossKg: 5000 } } },
+      { id: 2, uldCode: 'A1', plateType: 'thick', specOverrides: {} },
+      { id: 3, uldCode: 'Q3-00', plateType: 'thin', specOverrides: {} }
+    ],
+    activeUnitId: 2,
+    items: [
+      mk({ id: 1, unitId: 1, placed: true, weight: 1000 }),
+      mk({ id: 2, unitId: 2, placed: true, weight: 500 }),
+      mk({ id: 3, unitId: 2, weight: 100 }),
+      mk({ id: 4, unitId: 3, weight: 200 })
+    ],
+    allowOverhang: true,
+    requireSupport: true,
+    supportMinPct: 50,
+    supportAreaEnabled: true,
+    itemMaxKg: 1000,
+    itemMaxEnabled: true,
+    seq: 5
+  };
+
+  stateModule.loadsimApplySnapshot(MULTI_SNAPSHOT);
+  check('7.1 套用 version 2 快照 → 3 塊 ULD、作用中的 ULD 與貨物歸屬都還原',
+    state.units.length === 3 && state.activeUnitId === 2 &&
+    state.units[0].uldCode === 'Q7-00' && state.units[2].uldCode === 'Q3-00' &&
+    state.items.find(item => item.id === 3).unitId === 2 && state.items.find(item => item.id === 1).unitId === 1,
+    `units=${state.units.length} active=${state.activeUnitId}`);
+  check('7.2 作用中的 ULD 只看到自己的貨物（2 件，1 件待裝）',
+    stateModule.loadsimActiveItems().length === 2 &&
+    stateModule.loadsimPendingItems().length === 1 &&
+    stateModule.loadsimBoardItems().length === 1);
+  check('7.3 各塊 ULD 的板型覆寫值互不干擾',
+    stateModule.loadsimUnitById(1).specOverrides['Q7-00'].maxGrossKg === 5000 &&
+    Object.keys(stateModule.loadsimUnitById(2).specOverrides).length === 0 &&
+    Object.keys(state.specOverrides).length === 0);
+
+  const added = stateModule.loadsimAddUnit();
+  check('7.4 新增 ULD → 第 4 塊並切換過去（沿用目前板型）',
+    !!added && added.id === 4 && state.units.length === 4 &&
+    state.activeUnitId === 4 && added.uldCode === 'A1');
+  check('7.5 已達 4 塊上限 → 不能再新增',
+    stateModule.loadsimCanAddUnit() === false && stateModule.loadsimAddUnit() === null);
+
+  const removed = stateModule.loadsimRemoveUnit(2);
+  const unitIds = state.units.map(unit => unit.id);
+  check('7.6 移除 ULD → 上面的貨物一併刪除、id 重新連續',
+    removed === true && state.units.length === 3 && unitIds.join(',') === '1,2,3' &&
+    !state.items.some(item => item.id === 2 || item.id === 3),
+    `units=${unitIds.join(',')} items=${state.items.map(item => item.id).join(',')}`);
+  check('7.7 移除後作用中的 ULD 仍存在（不會指到已刪除的）',
+    state.units.some(unit => unit.id === state.activeUnitId));
+  check('7.8 最後一塊不可移除', (() => {
+    stateModule.loadsimSetActiveUnit(state.units[0].id);
+    while (state.units.length > 1) stateModule.loadsimRemoveUnit(state.units[state.units.length - 1].id);
+    return stateModule.loadsimRemoveUnit(state.units[0].id) === false && state.units.length === 1;
+  })());
+
+  // 舊版（version 1，沒有 units）→ 1 塊 ULD、貨物全部歸第 1 塊（向後相容）
+  stateModule.loadsimApplySnapshot(BOARD_SNAPSHOT);
+  check('7.9 舊版快照（version 1）→ 1 塊 ULD，貨物 unitId 全部補成 1',
+    state.units.length === 1 && state.activeUnitId === 1 &&
+    state.items.every(item => item.unitId === 1),
+    `units=${state.units.length}`);
+
+  // 超過上限的快照 → 只留前 4 塊
+  stateModule.loadsimApplySnapshot(Object.assign({}, MULTI_SNAPSHOT, {
+    units: MULTI_SNAPSHOT.units.concat([
+      { id: 4, uldCode: 'A3', plateType: 'thin', specOverrides: {} },
+      { id: 5, uldCode: 'A4-00', plateType: 'thin', specOverrides: {} }
+    ])
+  }));
+  check('7.10 快照塞 5 塊 → 只保留 4 塊（上限）', state.units.length === 4,
+    `units=${state.units.length}`);
+
+  // 快照 v2 的頂層欄位仍等於「作用中的 ULD」→ 舊版前端／雲端清單讀得到
+  const multiSnap = stateModule.loadsimSnapshot();
+  check('7.11 快照 v2 頂層 uldCode / plateType / specOverrides 同步作用中的 ULD',
+    multiSnap.uldCode === 'A1' && multiSnap.plateType === 'thick' &&
+    multiSnap.units.length === 4 && multiSnap.activeUnitId === 2,
+    `${multiSnap.uldCode}/${multiSnap.plateType}`);
+
+  // 多 ULD 彙總（存檔清單）：全部 ULD 合計
+  const multiSummary = plans.loadsimPlanSummary(MULTI_SNAPSHOT);
+  check('7.12 多 ULD 彙總：合計件數／重量，並帶 ULD 數與各塊代碼',
+    multiSummary.itemCount === 4 && multiSummary.boardCount === 2 &&
+    multiSummary.pendingCount === 2 && multiSummary.unitCount === 3 &&
+    multiSummary.unitCodes.join(',') === 'Q7-00,A1,Q3-00' &&
+    multiSummary.totalKg === 1500,
+    JSON.stringify({ itemCount: multiSummary.itemCount, boardCount: multiSummary.boardCount, totalKg: multiSummary.totalKg }));
+  check('7.13 多 ULD 清單說明會標「n 板」',
+    plans.loadsimPlanMetaText(multiSummary).includes('3 板'),
+    plans.loadsimPlanMetaText(multiSummary));
+
+  // 復原（Undo）：一次還原全部 ULD 設定＋貨物
+  stateModule.loadsimApplySnapshot(MULTI_SNAPSHOT);
+  const beforeUndoUnits = state.units.length;
+  stateModule.loadsimPushHistory();
+  stateModule.loadsimAddUnit();
+  const afterAddUnits = state.units.length;
+  stateModule.loadsimUndo();
+  check('7.14 復原（Ctrl+Z）會把新增的 ULD 一起還原',
+    afterAddUnits === beforeUndoUnits + 1 && state.units.length === beforeUndoUnits,
+    `${beforeUndoUnits}→${afterAddUnits}→${state.units.length}`);
 
   console.log(`\n===== 完成：PASS ${passCount} / FAIL ${failCount} =====`);
   if (failCount > 0) process.exitCode = 1;

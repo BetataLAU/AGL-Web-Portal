@@ -159,6 +159,7 @@ function showAccountModal(user) {
       <div style="font-size:0.9rem;color:var(--text-muted);margin-bottom:20px;line-height:1.7;">
         <div>公司：<strong style="color:var(--text-main);">${escapeHtml(user.company_name || '-')}</strong>（${escapeHtml(user.company_code || '-')}）</div>
         <div>帳號：<strong style="color:var(--text-main);">${escapeHtml(user.user_id)}</strong></div>
+        ${user.email ? `<div>Email：${escapeHtml(user.email)}</div>` : ''}
         <div>名稱：${escapeHtml(user.display_name || '-')}</div>
         <div>角色：${escapeHtml(AUTH_ROLE_LABELS[user.role] || user.role || '-')}</div>
       </div>
@@ -489,6 +490,19 @@ async function setupAuthUI() {
     // 使用者管理：僅 admin 顯示
     const navUsers = document.getElementById('nav-users');
     if (navUsers) navUsers.style.display = user.role === 'admin' ? 'flex' : 'none';
+
+    // ===== 目錄權限（使用者管理 → 編輯 →「目錄權限」）=====
+    // null / 未設定＝不限制；陣列＝只顯示清單內的目錄（role 限制仍優先，不會被放寬）
+    if (Array.isArray(user.nav_permissions)) {
+      const allowedNav = new Set(user.nav_permissions);
+      document.querySelectorAll('.sidebar-nav .nav-item').forEach(item => {
+        const key = item.getAttribute('href');
+        if (key && !allowedNav.has(key)) {
+          item.style.display = 'none';
+          item.setAttribute('data-nav-restricted', '1');
+        }
+      });
+    }
 
     // 登入後重新整理 Sidebar 排序（nav-users 顯示時需補上箭頭）
     if (typeof window.setupSidebarReorder === 'function') {

@@ -134,6 +134,65 @@
     }
 
     .login-back:hover { color: var(--primary); }
+
+    /* ===== 忘記密碼 / 重設密碼 ===== */
+    .login-forgot {
+      display: block;
+      width: 100%;
+      margin-top: 12px;
+      padding: 9px;
+      border: none;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--primary);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .login-forgot:hover { background: var(--surface-glow); }
+
+    .login-panel[hidden] { display: none; }
+    .login-panel-title { margin: 0 0 6px; font-size: 1.1rem; color: var(--text-main); text-align: center; }
+    .login-panel-desc { margin: 0 0 18px; color: var(--text-muted); font-size: 0.84rem; line-height: 1.55; }
+    .login-panel-account {
+      background: var(--surface-glow);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.85rem;
+      color: var(--text-main);
+      margin-bottom: 16px;
+      line-height: 1.5;
+      word-break: break-all;
+    }
+
+    .login-note {
+      display: none;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      margin-bottom: 16px;
+    }
+    .login-note.show { display: block; }
+    .login-note.is-error { background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.4); color: #dc2626; }
+    .login-note.is-success { background: rgba(22, 163, 74, 0.1); border: 1px solid rgba(22, 163, 74, 0.35); color: #16a34a; }
+    .login-note.is-info { background: rgba(37, 99, 235, 0.08); border: 1px solid rgba(37, 99, 235, 0.3); color: var(--primary); }
+
+    .login-link-btn {
+      display: block;
+      width: 100%;
+      margin-top: 10px;
+      padding: 8px;
+      border: none;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+    .login-link-btn:hover { color: var(--primary); }
   </style>
 </head>
 <body>
@@ -143,31 +202,86 @@
       <h1 class="login-title">登入系統</h1>
       <p class="login-subtitle">請輸入您的公司與帳號資料</p>
 
-      <div class="login-error" id="login-error"></div>
+      <!-- ===== 登入 ===== -->
+      <div id="login-panel">
+        <div class="login-note" id="login-success"></div>
+        <div class="login-error" id="login-error"></div>
 
-      <form id="login-form" autocomplete="on">
+        <form id="login-form" autocomplete="on">
+          <div class="login-field">
+            <label for="login-company">Company ID</label>
+            <input type="text" id="login-company" name="company" placeholder="例如：AGL" maxlength="10" required
+                   autocomplete="organization" autocapitalize="characters" spellcheck="false" />
+          </div>
+
+          <div class="login-field">
+            <label for="login-userid">User ID / Email</label>
+            <input type="text" id="login-userid" name="userid" placeholder="您的 User ID 或 Email" maxlength="120" required
+                   autocomplete="username" spellcheck="false" />
+          </div>
+
+          <div class="login-field">
+            <label for="login-password">Password</label>
+            <input type="password" id="login-password" name="password" placeholder="您的密碼" maxlength="20" required
+                   autocomplete="current-password" />
+          </div>
+
+          <button type="submit" class="login-submit" id="login-submit-btn">登入</button>
+        </form>
+
+        <button type="button" class="login-forgot" id="login-forgot-btn">忘記密碼？用已登記 Email 重設</button>
+
+        <div class="login-hint">第一次使用？請聯絡管理員取得帳號與密碼。</div>
+      </div>
+
+      <!-- ===== 重設密碼：送出申請 ===== -->
+      <div class="login-panel" id="reset-request-panel" hidden>
+        <h2 class="login-panel-title">🔑 重設密碼申請</h2>
+        <p class="login-panel-desc">
+          輸入 Company ID 與帳號已登記的 Email。送出後由管理員核准，管理員會把一次性重設連結交給你
+          （連結 60 分鐘內有效、只能用一次）。
+        </p>
+        <div class="login-note" id="reset-request-note"></div>
+
         <div class="login-field">
-          <label for="login-company">Company ID</label>
-          <input type="text" id="login-company" name="company" placeholder="例如：AGL" maxlength="10" required
-                 autocomplete="organization" autocapitalize="characters" spellcheck="false" />
+          <label for="reset-company">Company ID</label>
+          <input type="text" id="reset-company" maxlength="10" placeholder="例如：AGL"
+                 autocapitalize="characters" spellcheck="false" autocomplete="organization" />
         </div>
 
         <div class="login-field">
-          <label for="login-userid">User ID</label>
-          <input type="text" id="login-userid" name="userid" placeholder="您的帳號" maxlength="20" required
-                 autocomplete="username" spellcheck="false" />
+          <label for="reset-email">已登記的 Email</label>
+          <input type="email" id="reset-email" maxlength="120" placeholder="例如：alice@company.com"
+                 spellcheck="false" autocomplete="email" />
+        </div>
+
+        <button type="button" class="login-submit" id="reset-request-submit">送出重設申請</button>
+        <button type="button" class="login-link-btn" id="reset-request-back">← 返回登入</button>
+      </div>
+
+      <!-- ===== 重設密碼：設定新密碼（?reset=<token>） ===== -->
+      <div class="login-panel" id="reset-complete-panel" hidden>
+        <h2 class="login-panel-title">🔑 設定新密碼</h2>
+        <p class="login-panel-desc">設定完成後即可用新密碼登入；連結只能用一次，逾時請重新申請。</p>
+        <div class="login-note" id="reset-complete-note"></div>
+        <div class="login-panel-account" id="reset-complete-account" hidden></div>
+
+        <div class="login-field">
+          <label for="reset-new-password">新密碼</label>
+          <input type="password" id="reset-new-password" maxlength="20" placeholder="4-20 位英文＋數字，例如 ag1234"
+                 autocomplete="new-password" />
         </div>
 
         <div class="login-field">
-          <label for="login-password">Password</label>
-          <input type="password" id="login-password" name="password" placeholder="您的密碼" maxlength="20" required
-                 autocomplete="current-password" />
+          <label for="reset-confirm-password">確認新密碼</label>
+          <input type="password" id="reset-confirm-password" maxlength="20" placeholder="再輸入一次新密碼"
+                 autocomplete="new-password" />
         </div>
 
-        <button type="submit" class="login-submit" id="login-submit-btn">登入</button>
-      </form>
+        <button type="button" class="login-submit" id="reset-complete-submit">確認重設密碼</button>
+        <button type="button" class="login-link-btn" id="reset-complete-back">← 返回登入</button>
+      </div>
 
-      <div class="login-hint">第一次使用？請聯絡管理員取得帳號與密碼。</div>
       <a href="index.html" class="login-back">← 返回主網站（僅瀏覽公開頁面）</a>
     </div>
   </div>
@@ -191,7 +305,11 @@
     }
 
     // 若已登入 → 直接回主站（401 表示未登入，停留本頁）
+    // 注意：帶 ?reset=<token> 時不可跳走，否則登入中的使用者無法完成重設
+    const resetParam = (new URLSearchParams(window.location.search).get('reset') || '').trim();
+
     (async function checkAlreadyLoggedIn() {
+      if (resetParam) return;
       try {
         const res = await fetch('/api/auth/me', { cache: 'no-store' });
         if (res.ok) {
@@ -210,7 +328,7 @@
       const password = document.getElementById('login-password').value;
 
       if (!companyCode || !userId || !password) {
-        showError('請填寫 Company ID、User ID 與密碼');
+        showError('請填寫 Company ID、User ID（或 Email）與密碼');
         return;
       }
 
@@ -260,6 +378,186 @@
         submitBtn.textContent = '登入';
       }
     });
+
+    // ===== 忘記密碼 / 重設密碼（用已登記 Email，管理員核准） =====
+    // 安全：不寄信（專案沒有 SMTP）。登入頁送出申請 → admin 在 users.html 核准 →
+    //      產生一次性連結（60 分鐘）由管理員轉交 → ?reset=<token> 回到本頁設定新密碼。
+    const loginPanel = document.getElementById('login-panel');
+    const resetRequestPanel = document.getElementById('reset-request-panel');
+    const resetCompletePanel = document.getElementById('reset-complete-panel');
+    const loginSuccessNote = document.getElementById('login-success');
+    const requestNote = document.getElementById('reset-request-note');
+    const completeNote = document.getElementById('reset-complete-note');
+    const completeAccount = document.getElementById('reset-complete-account');
+    const requestSubmitBtn = document.getElementById('reset-request-submit');
+    const completeSubmitBtn = document.getElementById('reset-complete-submit');
+
+    function escapeHtml(str) {
+      return String(str == null ? '' : str).replace(/[&<>"']/g, m => ({
+        '&': '\x26amp;',
+        '<': '\x26lt;',
+        '>': '\x26gt;',
+        '"': '\x26quot;',
+        "'": '\x26#39;'
+      }[m]));
+    }
+
+    function formatDateTime(iso) {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      const pad = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function setNote(el, type, msg) {
+      if (!el) return;
+      el.className = 'login-note' + (type ? ` is-${type}` : '');
+      el.textContent = msg || '';
+      el.classList.toggle('show', !!msg);
+    }
+
+    function showLoginPanel() {
+      loginPanel.hidden = false;
+      resetRequestPanel.hidden = true;
+      resetCompletePanel.hidden = true;
+    }
+
+    function showResetRequestPanel() {
+      loginPanel.hidden = true;
+      resetRequestPanel.hidden = false;
+      resetCompletePanel.hidden = true;
+    }
+
+    function showResetCompletePanel() {
+      loginPanel.hidden = true;
+      resetRequestPanel.hidden = true;
+      resetCompletePanel.hidden = false;
+    }
+
+    // 忘記密碼 → 帶入畫面上已填的 Company / Email，減少重打
+    document.getElementById('login-forgot-btn').addEventListener('click', () => {
+      const company = document.getElementById('login-company').value.trim();
+      const userId = document.getElementById('login-userid').value.trim();
+      document.getElementById('reset-company').value = company;
+      document.getElementById('reset-email').value = userId.indexOf('@') >= 0 ? userId : '';
+      document.getElementById('reset-new-password').value = '';
+      document.getElementById('reset-confirm-password').value = '';
+      setNote(requestNote, '', '');
+      setNote(completeNote, '', '');
+      showResetRequestPanel();
+      if (!company) document.getElementById('reset-company').focus();
+      else if (!document.getElementById('reset-email').value) document.getElementById('reset-email').focus();
+    });
+
+    document.getElementById('reset-request-back').addEventListener('click', () => {
+      showLoginPanel();
+      document.getElementById('login-password').focus();
+    });
+    document.getElementById('reset-complete-back').addEventListener('click', () => {
+      try { window.history.replaceState({}, '', window.location.pathname); } catch (e) { /* ignore */ }
+      showLoginPanel();
+    });
+
+    // 1) 送出重設申請（回應一律相同，避免判斷 Email 是否存在）
+    requestSubmitBtn.addEventListener('click', async () => {
+      const companyCode = document.getElementById('reset-company').value.trim();
+      const email = document.getElementById('reset-email').value.trim();
+      if (!companyCode || !email) {
+        setNote(requestNote, 'error', '請填寫 Company ID 與已登記的 Email');
+        return;
+      }
+
+      requestSubmitBtn.disabled = true;
+      requestSubmitBtn.textContent = '送出中...';
+      try {
+        const res = await fetch('/api/auth/password-reset/request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ companyCode, email })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || '送出失敗，請稍後再試');
+        setNote(requestNote, 'success', data.message || '若此 Email 已登記，重設申請已送出，請等候管理員核准。');
+      } catch (err) {
+        setNote(requestNote, 'error', err.message || '送出失敗，請稍後再試');
+      } finally {
+        requestSubmitBtn.disabled = false;
+        requestSubmitBtn.textContent = '送出重設申請';
+      }
+    });
+
+    // 2) 帶 ?reset=<token> 進來 → 驗證連結並顯示帳號，讓使用者設定新密碼
+    let resetTokenValue = resetParam;
+    let resetAccountInfo = null;
+
+    async function initResetComplete(token) {
+      showResetCompletePanel();
+      completeAccount.hidden = true;
+      completeSubmitBtn.disabled = true;
+      setNote(completeNote, 'info', '正在驗證重設連結…');
+      try {
+        const res = await fetch('/api/auth/password-reset/check?token=' + encodeURIComponent(token), { cache: 'no-store' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data || !data.valid) {
+          setNote(completeNote, 'error', (data && data.error) || '連結無效或已過期，請重新申請。');
+          return;
+        }
+        resetAccountInfo = data;
+        completeAccount.hidden = false;
+        completeAccount.innerHTML =
+          `帳號：<strong>${escapeHtml(data.login_id)}</strong>` +
+          (data.company_name ? `（${escapeHtml(data.company_name)}）` : '') +
+          (data.email ? `<br>登記 Email：${escapeHtml(data.email)}` : '') +
+          (data.expires_at ? `<br>連結到期：${formatDateTime(data.expires_at)}` : '');
+        setNote(completeNote, '', '');
+        completeSubmitBtn.disabled = false;
+        document.getElementById('reset-new-password').focus();
+      } catch (err) {
+        setNote(completeNote, 'error', '無法連線到伺服器，請稍後再試。');
+      }
+    }
+
+    completeSubmitBtn.addEventListener('click', async () => {
+      const pw = document.getElementById('reset-new-password').value;
+      const pw2 = document.getElementById('reset-confirm-password').value;
+      if (!pw || !pw2) { setNote(completeNote, 'error', '請輸入新密碼兩次'); return; }
+      if (pw !== pw2) { setNote(completeNote, 'error', '兩次輸入的新密碼不一致'); return; }
+      if (!/^[A-Za-z0-9]{4,20}$/.test(pw) || !/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) {
+        setNote(completeNote, 'error', '密碼須為 4-20 位英文或數字，且同時包含英文與數字');
+        return;
+      }
+
+      completeSubmitBtn.disabled = true;
+      completeSubmitBtn.textContent = '設定中...';
+      try {
+        const res = await fetch('/api/auth/password-reset/complete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: resetTokenValue, newPassword: pw })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || '重設失敗，請重新申請');
+
+        // 成功：清掉網址上的 token（避免重新整理重送），回登入並帶入帳號
+        try { window.history.replaceState({}, '', window.location.pathname); } catch (e) { /* ignore */ }
+        showLoginPanel();
+        if (data.user_id) document.getElementById('login-userid').value = data.user_id;
+        if (resetAccountInfo && resetAccountInfo.company_code) {
+          document.getElementById('login-company').value = resetAccountInfo.company_code;
+        }
+        document.getElementById('login-password').value = '';
+        document.getElementById('login-password').focus();
+        setNote(loginSuccessNote, 'success', '✅ 密碼已重設，請用新密碼登入。');
+        setNote(completeNote, '', '');
+      } catch (err) {
+        setNote(completeNote, 'error', err.message || '重設失敗，請重新申請');
+      } finally {
+        completeSubmitBtn.disabled = false;
+        completeSubmitBtn.textContent = '確認重設密碼';
+      }
+    });
+
+    if (resetParam) initResetComplete(resetParam);
   </script>
 </body>
 </html>

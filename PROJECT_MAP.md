@@ -57,8 +57,9 @@
 |------|------|
 | `skills.js` | 技能 API（GET /api/skills） |
 | `contours.js` | Contour 影像：匯出 `contoursRouter`（/api/contours）與 `contourImageRouter`（/api/contour-image） |
-| `auth/auth-router.js` | 登入 / 登出 / `/me`、`PUT /me/nav-order`（側邊欄排序） |
-| `auth/users-router.js` | 使用者 CRUD、重設密碼、啟用停用（admin only） |
+| `auth/auth-router.js` | 登入（User ID **或 Email**）/ 登出 / `/me`、`PUT /me/nav-order`（側邊欄排序）、`GET /audit-log`（admin）、**忘記密碼 6 個端點**（`password-reset/request`・`requests`・`requests/:id/approve`・`requests/:id/reject`・`check`・`complete`，見 §3.5） |
+| `auth/users-router.js` | 使用者 CRUD（Email 必填、同公司唯一）、重設密碼（會作廢該使用者未用的重設申請）、啟用停用、**目錄權限 `nav_permissions`**（admin only） |
+| `auth/helpers.js` | 角色預設權限、目錄 key 白名單／清理、最後一個 admin 保護、審計日誌 |
 | `auth/middleware.js` | `requireAuth` / `requireRole` / `requirePermission` |
 | `orders/index.js` | 訂單 Router 入口 + ORD- → AGL- 編號一次性遷移 |
 | `orders/orders-router.js` | 訂單 CRUD、搜尋、重複檢查 |
@@ -127,8 +128,8 @@
 | `css/hkia-cdp.css` | HKIA CDP 樣式 |
 | `css/xls-booking.css` | XLS Booking 樣式 |
 | `css/sli-eli-layout.css` | SLI/ELI 版面編輯器樣式 |
-| `login.html` | 登入頁（原生 fetch 呼叫 /api/auth） |
-| `users.html` | 使用者管理頁（admin only） |
+| `login.html` | 登入頁（原生 fetch 呼叫 /api/auth）；**忘記密碼／申請重設**（`#reset-request-panel`）與 `?reset=<token>` 的**設定新密碼**面板（`#reset-complete-panel`） |
+| `users.html` | 使用者管理頁（admin only）；分頁含「🔐 重設申請」（核准 → 一次性連結、拒絕） |
 | `js/utils/api.js` | 通用 API 封裝（`apiFetch`，401 自動跳登入） |
 | `js/utils/datetime-utils.js` | 日期/時間工具 |
 | `js/utils/mawb-utils.js` | MAWB# 驗證/格式化工具 |
@@ -140,7 +141,7 @@
 | `js/utils/autocomplete.js` | 輸入即篩選自動補全（`setupAutocomplete`） |
 | `js/auth.js` | 登入狀態、Sidebar 鎖頭與「我的帳號」、導航排序 UI |
 | `js/loadsim.js` | **模擬裝板系統**進入點（工具列／貨物表單／待裝清單／摘要／板型設定） |
-| `js/loadsim/` | units（cm↔inch，cm 整數顯示）/ geometry（6 方向・重疊・輪廓・支撐・自動疊放・可移動範圍 ±40cm・出界界線）/ uld-specs（板型規格庫）/ state（localStorage＋Undo＋**快照 / 還原**）/ **plans（存檔：本機多份・雲端 API・匯出／匯入 JSON）** / weight（重量／CBM）/ autoplace / colors / **render3d（3D 主視圖・出界引線・hover 邊長）** / render（2D 剖面＋視圖分派）/ drag（Pointer Events・視角・縮放・方向鍵微調） |
+| `js/loadsim/` | units（cm↔inch，cm 整數顯示）/ geometry（6 方向・重疊・輪廓・支撐・自動疊放・可移動範圍 ±40cm・出界界線）/ uld-specs（板型規格庫）/ state（localStorage＋Undo＋**快照 / 還原**＋**多 ULD 1–4 塊 `units[]`／`activeUnitId`／item `unitId`**）/ **plans（存檔：本機多份・雲端 API・匯出／匯入 JSON・snapshot v2）** / weight（重量／CBM，可指定 `unitId`）/ autoplace / colors / **render3d（3D 主視圖・出界引線・hover 邊長）** / render（2D 剖面＋視圖分派）/ drag（Pointer Events・視角・縮放・方向鍵微調）/ settle（刪除或搬移後落下，`options.unitId`） |
 | `css/loadsim.css` | 模擬裝板樣式 |
 | `js/uld-weight.js` | **ULD 夾重系統**進入點（清單／編輯、事件委派、列印、PDF 下載（單張／批次 ZIP）、Excel／摘要匯出、`setupUldWeightSection`） |
 | `js/uldweight/calc.js` | **夾重計算核心**（純函式 ESM，前後端共用：多票按比例、**比例上下限 clamp**、取整 0.5/1.0、尾差、檢核、依件數拆分） |
@@ -236,6 +237,27 @@ created_at, updated_at
 
 ---
 
+## 3.5 登入與密碼重設（`routes/auth/` + `login.html` / `users.html`）
+
+- Session 認證（express-session + bcryptjs，SQLite store `db/sessions.db`）；登入帳號欄可填 **User ID 或已登記 Email**（仍需 Company Code —— 公司短碼）。
+- **忘記密碼（admin 審批制，2026-12-08）**：不寄信（無 SMTP），改由 admin 產生一次性連結後自行用安全管道交給本人。
+
+| 端點（掛 `/api/auth`） | 權限 | 說明 |
+|---|---|---|
+| `POST /password-reset/request` | 公開 | 輸入 Company ID ＋ 已登記 Email；**不論帳號是否存在／啟用都回相同訊息**（防列舉）。限流：帳號 1 小時 3 次、IP 15 分鐘 8 次（429 但文字相同）。已有 pending 時回 `already_pending`、不重複建 |
+| `GET /password-reset/requests?status=` | admin | 待審清單（`users.html`「🔐 重設申請」分頁／待審數量徽章／主分頁提醒橫幅） |
+| `POST /password-reset/requests/:id/approve` | admin | 產生 32-byte 亂數 token（DB 只存 **SHA-256 hash**）、**60 分鐘**、**單次使用**；明文 token 只在這次回應出現，前端以 modal 顯示 `login.html?reset=<token>` ＋複製 |
+| `POST /password-reset/requests/:id/reject` | admin | 狀態 `rejected`（可帶 `note`） |
+| `GET /password-reset/check?token=` | 公開 | 連結是否有效（回 `valid`／`reason`／`companyCode`／`userId`） |
+| `POST /password-reset/complete` | 公開 | 驗證 token → bcrypt 更新 `users.password_hash`、清 `failed_attempts`／`locked_until` → 狀態 `used`；前端導回登入頁並預填 Company ID／User ID |
+
+- 狀態機：`pending → approved → used`，另有 `rejected`／`expired`／`superseded`。
+- 自動作廢：同一使用者又有新申請被核准、或 admin 手動按「重設密碼」→ 該使用者所有 `pending`/`approved` 立即失效；刪除使用者會刪掉其申請。
+- 資料表：`password_reset_requests`（`token_hash`、`requested_ip`、`requested_at`、`expires_at`、`approved_by/at`、`used_at`、`note`…，`CREATE TABLE IF NOT EXISTS` 於 `db/database.js`）。
+- 審計：`password_reset.request`／`approve`／`reject`／`complete` 寫 `audit_log`（`writeAuditLog` 支援無 session 的 actor）。
+- `GET /api/auth/audit-log` 原本因掛在 `users-router`（`/api/auth/users`）而 404，已搬回 `auth-router.js`。
+- 測試：`npm run test:password-reset`（69 項，自帶伺服器＋暫存 DB）。
+
 ## 3.6 模擬裝板系統（前端模擬 ＋ `/api/loadsim` 雲端存檔）
 
 **用途**：裝板前先模擬「貨物擺進某個板型（Contour / ULD）」是否裝得下、是否超出輪廓、是否超重；排好的板可以**存檔**（本機／雲端／JSON）日後拿出來繼續操作。
@@ -245,7 +267,8 @@ created_at, updated_at
 | 入口 | `public/index.html` 的 `#section-loadsim`（側欄「模擬裝板系統」，**免登入**；只有「存到雲端」需要 admin / staff 登入） |
 | 前端 | `public/js/loadsim.js` + `public/js/loadsim/*` + `public/css/loadsim.css` |
 | 後端 | `routes/loadsim.js`（`/api/loadsim/plans` CRUD，`requireRole('admin','staff')`）＋ `loadsim_plans` 表（`saved_at`、`snapshot` JSON、件數／重量／利用率彙總） |
-| 存檔 | 工具列「💾 存檔」（本機 `localStorage['loadsim-plans-v1']`／雲端）、「📂 我的存檔」（清單：載入／改名／刪除 ＋ 匯出／匯入 JSON）。三種位置都存同一份 **snapshot**（板型／板底／單位／貨物尺寸・重量・擺位・旋轉・MAWB／檢查選項／`specOverrides`／`seq`／`savedAt`）；重量・CBM・利用率載入後重算。載入前會 push Undo 歷史（**Ctrl+Z 可回到載入前**），`loadsimApplySnapshot()` 會驗證板型、修復缺號／重複 id、重算 `seq`。本機上限 30 份、同名覆蓋；雲端存檔大小上限 2 MB |
+| 存檔 | 工具列「💾 存檔」（本機 `localStorage['loadsim-plans-v1']`／雲端）、「📂 我的存檔」（清單：載入／改名／刪除 ＋ 匯出／匯入 JSON）。三種位置都存同一份 **snapshot**（板型／板底／單位／貨物尺寸・重量・擺位・旋轉・MAWB／檢查選項／`specOverrides`／`seq`／`savedAt`）；重量・CBM・利用率載入後重算。載入前會 push Undo 歷史（**Ctrl+Z 可回到載入前**），`loadsimApplySnapshot()` 會驗證板型、修復缺號／重複 id、重算 `seq`。本機上限 30 份、同名覆蓋；雲端存檔大小上限 2 MB。**多 ULD**：snapshot 為 **v2**（多了 `units[]`／`activeUnitId`／每件貨物 `unitId`），一份存檔＝整個工作區（1–4 塊板一起存、一起載入），存檔清單顯示「n 板」；v1 舊存檔載入後一律當第 1 塊 |
+| 多 ULD | **同一時間最多 4 塊**（`state.units[]`＋`activeUnitId`，每件貨物 `unitId`）。頂部 `#loadsim-ulds` 分頁列：每塊一張 `.loadsim-uld-tab`（迷你 SVG 俯視圖＋`ULD n`＋板型＋件數／重量／利用率＋超重警示＋`✕` 移除），點分頁切換主畫布，板型／板底各自獨立；`#loadsim-uld-add` 新增（滿 4 塊變灰色）。貨物搬移：明細列下拉「⇄ ULD n」或把整列拖到分頁 → `loadsimAssignItemUnit()`（變回待裝、位置歸零、可 Ctrl+Z），來源那一塊再 `loadsimSettleBoard({ unitId })` 落下 |
 | 視圖 | 預設 **3D**（自行透視投影＋背面剔除＋由遠到近，無 Three.js）；可切「2D 剖面」＝俯視圖（寬 Z × 長 X）＋前視圖（寬 Z × 高 Y） |
 | 單位 | 內部一律 cm 浮點；畫面 **cm 取整數**、inch 1 位小數；重量固定 kg（1 位小數） |
 | 板型 | `js/loadsim/uld-specs.js` 內建 26 個，**全部依 HACTL 規格圖**（Q7-00 / Q7-02 / Q7-04 / Q3-00 / Q9-01 / Q6-00 / A4-00 / A2-00 / H2-00 / H3-00 / H4-00 / W2-00 / W2-03 / ZA / ZB / ZC / **A1 / A3 / XJ / ZJ / ZQ / ZR / Z2 / Z3 / Z4 / Z5**），尺寸取自 `public/image/HACTL_contour_spec` 圖上的英吋標註（1" = 2.54cm）；`CX_Contour` 的圖只當交叉驗證（ZA/ZB/ZC 的頂面長度）暫不採用 |
@@ -263,7 +286,7 @@ created_at, updated_at
 | 貨物明細 | 畫布下方的 `#loadsim-item-lines`：每件一行（`#id`／名稱／**MAWB**／尺寸／**CBM**／重量／**出界量**／狀態）。CBM＝單件 長×寬×高（`weight.loadsimItemCbm()`，cm³÷10⁶，顯示 3 位小數、可排序）。同一個 MAWB 有多種尺寸時，第一列是 **parent**（顯示 MAWB，右端有 🗑 刪除整個 MAWB），其餘是 **child**（名稱前 `↳` 縮排）；表頭每欄都有 FontAwesome 排序圖示（`fa-sort`／`fa-sort-up`／`fa-sort-down`，升降冪切換、同一個 MAWB 不會被拆開）；列尾 `✕` 刪除單筆尺寸。**點一行 → 該筆（或整個 MAWB）載入 ① 表單修改**，也在畫布上閃爍 5 秒；**直接點畫布上的貨物（未拖動）同樣會載入 ① 表單修改，並讓該件在畫布上閃爍 5 秒**（`drag.js` 的 `deps.onItemClick` → `highlightItem()`＋`loadCargoGroupIntoForm()`；閃爍時間 `HIGHLIGHT_MS = 5000`）。**載入表單不會自動 focus**（`resetFormRows({ focus:false })`／`addDimRow({ focus:false })`），畫布 `pointerdown` 也會 `blurActiveInput()` 把原本的輸入焦點移開 |
 | 暫存 | `localStorage['loadsim-state-v1']`（單位／板型／貨物／板型覆寫，開頁自動還原）；另有多份存檔見上方「存檔」（`loadsim-plans-v1` 本機＋`loadsim_plans` 雲端） |
 | 刪除／微調 | 明細列刪除後，上方貨物會「物理地」落下（`loadsim/settle.js`，只往下掉、由低到高重算）；選取貨物後方向鍵 ↑↓←→ 移動 **1 個顯示單位**（cm 1cm／inch 2.54cm）：**2D 剖面**固定俯視圖方向（↑ +X／↓ −X／← −Z／→ +Z），**3D 依目前視角**把「螢幕上／右」投影到板面（轉過視角後 ↑ 仍是螢幕往上、→ 仍是螢幕往右），可移動範圍與滑鼠拖曳相同（`geometry.loadsimClampToMoveArea()`：板面 ∪ 輪廓 ±40cm，可以騎出板邊／輪廓），重疊或嚴格模式出界會提示不動 |
-| 測試 | `npm run test:loadsim`＝`node scripts/test-loadsim-geometry.js`（136 項）＋`node scripts/test-loadsim-frontend.js`（159 項，DOM stub／含 3D、轉視角、拖曳 1:1、出界閃爍與引線、hover 邊長、tooltip CTN#、MAWB 群組／排序（含 CBM）／刪除＋重力、方向鍵（含騎出板邊、3D 螢幕方向）、表單修改與選項開關、畫布高度與捲動無關、存檔 modal 與存到本機）＋`node scripts/test-loadsim-plans.js`（48 項：快照還原、本機存檔／改名／刪除／上限／空間不足、匯出匯入、雲端 API 呼叫、靜態檢查）；`npm run test:loadsim-api`（31 項：401／403／422／404、CRUD、彙總、審計日誌） |
+| 測試 | `npm run test:loadsim`＝`node scripts/test-loadsim-geometry.js`（139 項）＋`node scripts/test-loadsim-frontend.js`（204 項，DOM stub／含 3D、轉視角、拖曳 1:1、出界閃爍與引線、hover 邊長、tooltip CTN#、MAWB 群組／排序（含 CBM）／刪除＋重力、方向鍵（含騎出板邊、3D 螢幕方向）、表單修改與選項開關、畫布高度與捲動無關、存檔 modal 與存到本機、**§35 多 ULD 19 項**）＋`node scripts/test-loadsim-plans.js`（66 項：快照還原、多 ULD 快照 v1／v2、本機存檔／改名／刪除／上限／空間不足、匯出匯入、雲端 API 呼叫、靜態檢查）；`npm run test:loadsim-api`（31 項：401／403／422／404、CRUD、彙總、審計日誌） |
 
 ---
 ## 3.7 ULD 夾重系統（routes/uld-weight.js + public/js/uldweight/）

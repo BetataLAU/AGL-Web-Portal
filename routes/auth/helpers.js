@@ -62,10 +62,63 @@ function isLastAdmin(excludeId, cb) {
   );
 }
 
+// ===== 目錄（nav）權限 =====
+// 這裡的 key 必須與 public/index.html 的 nav-item href 完全一致：
+//   站內錨點 #section-xxx、獨立頁面 xxx.html
+// 儲存方式（users.nav_permissions）：
+//   NULL / 空字串 = 不限制（全部目錄）
+//   '[]'         = 全部目錄都隱藏
+//   '["#section-orders", …]' = 只顯示清單內的目錄
+const NAV_PERMISSION_KEYS = [
+  '#section-home',
+  '#section-chat',
+  '#section-skills',
+  '#section-contour',
+  '#section-orders',
+  '#section-xls-booking',
+  'sli-eli-layout.html',
+  '#section-loading-plan',
+  '#section-loadsim',
+  '#section-uld-weight',
+  '#section-hkia-cdp',
+  '#section-dbviewer',
+  'users.html'
+];
+
+// 清理送進來的目錄 key：只留已知 key、去重、保持順序
+function sanitizeNavPermissions(input) {
+  if (!Array.isArray(input)) return null;
+  const seen = new Set();
+  const out = [];
+  input.forEach(raw => {
+    const key = String(raw == null ? '' : raw).trim();
+    if (!NAV_PERMISSION_KEYS.includes(key)) return;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(key);
+  });
+  return out;
+}
+
+// 解析使用者的目錄權限：null = 不限制；陣列 = 只准這些 key
+function resolveNavPermissions(user) {
+  if (!user || !user.nav_permissions) return null;
+  try {
+    const parsed = JSON.parse(user.nav_permissions);
+    if (Array.isArray(parsed)) return sanitizeNavPermissions(parsed);
+  } catch (e) { /* 壞資料 → 當作不限制 */ }
+  return null;
+}
+
 // 寫入審計日誌（不阻塞主流程，失敗僅 console）
-function writeAuditLog({ session, action, target_type, target_id, detail }) {
-  const actorUserId = session && session.user ? session.user.user_id : null;
-  const actorDisplay = session && session.user ? (session.user.display_name || session.user.user_id) : 'system';
+// session：登入者 session；actor：非登入流程（例：登入頁送出的重設申請）可自行指定
+function writeAuditLog({ session, actor, action, target_type, target_id, detail }) {
+  const actorUserId = actor
+    ? (actor.user_id || null)
+    : (session && session.user ? session.user.user_id : null);
+  const actorDisplay = actor
+    ? (actor.display_name || actor.user_id || 'system')
+    : (session && session.user ? (session.user.display_name || session.user.user_id) : 'system');
   db.run(
     "INSERT INTO audit_log (actor_user_id, actor_display, action, target_type, target_id, detail) VALUES (?, ?, ?, ?, ?, ?)",
     [actorUserId, actorDisplay, action, target_type || '', target_id != null ? String(target_id) : '', detail || ''],
@@ -75,4 +128,12 @@ function writeAuditLog({ session, action, target_type, target_id, detail }) {
   );
 }
 
-module.exports = { defaultPermissions, resolvePermissions, isLastAdmin, writeAuditLog };
+module.exports = {
+  defaultPermissions,
+  resolvePermissions,
+  NAV_PERMISSION_KEYS,
+  sanitizeNavPermissions,
+  resolveNavPermissions,
+  isLastAdmin,
+  writeAuditLog
+};

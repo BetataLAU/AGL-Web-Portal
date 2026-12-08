@@ -157,6 +157,27 @@
     .perms-box label { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; font-weight: 400; margin: 0; }
     .perms-box input[type="checkbox"] { width: auto; }
 
+    /* ===== 目錄權限（編輯使用者時勾選可見的功能） ===== */
+    .nav-perms-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+    .nav-perms-tools .btn { padding: 5px 11px; font-size: 0.78rem; }
+    .nav-perms-tools .nav-perms-hint { color: var(--text-muted); font-size: 0.75rem; margin-left: auto; }
+    .nav-perms-box {
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 10px 14px;
+      max-height: 236px;
+      overflow: auto;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 2px 16px;
+    }
+    .nav-perms-box label { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; font-weight: 400; margin: 0; padding: 3px 0; }
+    .nav-perms-box label.nav-perm-child { padding-left: 18px; }
+    .nav-perms-box input[type="checkbox"] { width: auto; }
+    .nav-perms-box.is-disabled { opacity: 0.5; }
+    .nav-perms-limit { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; font-weight: 600; margin-bottom: 8px; }
+    .nav-perms-limit input[type="checkbox"] { width: auto; }
+
     .form-error {
       display: none;
       background: rgba(239,68,68,0.12);
@@ -178,6 +199,50 @@
 
     .success-note { background: rgba(22,163,74,0.1); border: 1px solid rgba(22,163,74,0.3); color: #16a34a; border-radius: 10px; padding: 10px 14px; font-size: 0.85rem; margin-bottom: 16px; display: none; }
     .success-note.show { display: block; }
+
+    /* ===== 密碼重設申請（admin 核准） ===== */
+    .warn-note {
+      display: none;
+      background: rgba(245,158,11,0.12);
+      border: 1px solid rgba(245,158,11,0.35);
+      color: #b45309;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.85rem;
+      margin-bottom: 16px;
+    }
+    .warn-note.show { display: block; }
+    .warn-note a { color: inherit; font-weight: 700; }
+    .tab-badge {
+      display: inline-block;
+      min-width: 18px;
+      padding: 1px 6px;
+      margin-left: 4px;
+      border-radius: 999px;
+      background: #dc2626;
+      color: #fff;
+      font-size: 0.72rem;
+      font-weight: 700;
+      line-height: 1.4;
+    }
+    .reset-status { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; }
+    .reset-status-pending { background: rgba(245,158,11,0.18); color: #b45309; }
+    .reset-status-approved { background: rgba(37,99,235,0.15); color: #2563eb; }
+    .reset-status-used { background: rgba(22,163,74,0.15); color: #16a34a; }
+    .reset-status-rejected { background: rgba(220,38,38,0.12); color: #dc2626; }
+    .reset-status-expired, .reset-status-superseded { background: rgba(100,116,139,0.15); color: #475569; }
+    .reset-link-input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      background: var(--input-bg);
+      color: var(--text-main);
+      font-size: 0.82rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .reset-link-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .reset-link-copied { color: #16a34a; font-size: 0.8rem; }
   </style>
 </head>
 <body>
@@ -197,12 +262,14 @@
     <div class="users-card">
       <div class="tabs">
         <button type="button" class="tab-btn active" data-tab="users">👥 使用者</button>
+        <button type="button" class="tab-btn" data-tab="reset-requests">🔐 重設申請<span class="tab-badge" id="reset-req-badge" hidden>0</span></button>
         <button type="button" class="tab-btn" data-tab="audit">📜 審計日誌</button>
       </div>
 
       <div id="tab-users">
+        <div class="warn-note" id="reset-pending-banner"></div>
         <div class="users-toolbar">
-          <input type="search" id="users-search-input" placeholder="搜尋 User ID / 名稱 / 公司 / Company Code..." />
+          <input type="search" id="users-search-input" placeholder="搜尋 User ID / Email / 名稱 / 公司 / Company Code..." />
           <select id="users-role-filter">
             <option value="">全部角色</option>
             <option value="admin">管理員</option>
@@ -220,6 +287,7 @@
                 <th>公司</th>
                 <th>Company Code</th>
                 <th>User ID</th>
+                <th>Email</th>
                 <th>顯示名稱</th>
                 <th>角色</th>
                 <th>狀態 / 鎖定</th>
@@ -229,7 +297,32 @@
               </tr>
             </thead>
             <tbody id="users-tbody">
-              <tr><td colspan="9"><div class="empty-state">載入中...</div></td></tr>
+              <tr><td colspan="10"><div class="empty-state">載入中...</div></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-reset-requests" style="display:none;">
+        <p class="hint" style="margin:0 0 12px;font-size:0.84rem;">
+          使用者可在登入頁用「已登記 Email」送出重設申請。核准後會產生一次性連結（60 分鐘內有效、只能用一次），
+          請用電話／WhatsApp 等可靠方式把連結交給本人，不要貼在公開頻道。
+        </p>
+        <div class="users-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>申請時間</th>
+                <th>公司</th>
+                <th>User ID</th>
+                <th>Email</th>
+                <th>狀態</th>
+                <th>連結到期</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="reset-req-tbody">
+              <tr><td colspan="7"><div class="empty-state">載入中...</div></td></tr>
             </tbody>
           </table>
         </div>
@@ -272,8 +365,26 @@
       db_view: '資料庫：查看',
       users_manage: '使用者：管理'
     };
+    // 目錄權限：key 必須與 index.html 的 nav-item href 一致（後端 routes/auth/helpers.js 會再驗一次）
+    const NAV_PERM_ITEMS = [
+      { key: '#section-home', label: 'HOME' },
+      { key: '#section-chat', label: 'AI Playground' },
+      { key: '#section-skills', label: 'Capabilities' },
+      { key: '#section-contour', label: 'Contour' },
+      { key: '#section-orders', label: '訂單系統' },
+      { key: '#section-xls-booking', label: 'Shipper Role Project' },
+      { key: 'sli-eli-layout.html', label: 'SLI/ELI 版面編輯器', child: true },
+      { key: '#section-loading-plan', label: '執 PLAN' },
+      { key: '#section-loadsim', label: '模擬裝板系統' },
+      { key: '#section-uld-weight', label: 'ULD 夾重系統' },
+      { key: '#section-hkia-cdp', label: 'HKIA CDP' },
+      { key: '#section-dbviewer', label: '資料庫' },
+      { key: 'users.html', label: '使用者管理' }
+    ];
+    const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     let usersData = [];
     let companiesData = [];
+    let currentUser = null;
 
     function escapeHtml(str) {
       // 注意：使用 \x26（JS 跳脫 = &）避免在 HTML 檔案中被 XML 解碼
@@ -311,6 +422,7 @@
           window.location.href = 'index.html';
           return null;
         }
+        currentUser = user;
         document.getElementById('login-info').textContent =
           `已登入：${user.company_name} / ${user.display_name}`;
 
@@ -355,7 +467,7 @@
     function renderUsers() {
       const tbody = document.getElementById('users-tbody');
       if (usersData.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="9"><div class="empty-state">目前沒有使用者，點「＋ 新增使用者」建立第一個帳號。</div></td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10"><div class="empty-state">目前沒有使用者，點「＋ 新增使用者」建立第一個帳號。</div></td></tr>';
         return;
       }
 
@@ -370,6 +482,7 @@
           <td>${escapeHtml(u.company_name || '-')}</td>
           <td><code>${escapeHtml(u.company_code || '-')}</code></td>
           <td><strong>${escapeHtml(u.user_id)}</strong></td>
+          <td>${u.email ? `<a href="mailto:${escapeHtml(u.email)}">${escapeHtml(u.email)}</a>` : '<span style="color:var(--text-muted)">—</span>'}</td>
           <td>${escapeHtml(u.display_name || '-')}</td>
           <td><span class="role-badge role-${u.role}">${ROLE_LABELS[u.role] || u.role}</span></td>
           <td>${lockHtml}</td>
@@ -430,6 +543,12 @@
           </div>
 
           <div class="field">
+            <label>Email（登記用，可作登入帳號）</label>
+            <input type="email" id="f-email" maxlength="120" placeholder="例如：alice@company.com" autocomplete="off" />
+            <div class="hint">必填；同一公司不可重複。登入時可輸入 Email 或 User ID。</div>
+          </div>
+
+          <div class="field">
             <label>密碼</label>
             <input type="text" id="f-password" maxlength="20" placeholder="例如：ag1234" />
             <div class="hint">4-20 位，須包含英文與數字。</div>
@@ -471,6 +590,7 @@
         const payload = {
           company_id: overlay.querySelector('#f-company').value,
           user_id: overlay.querySelector('#f-userid').value.trim(),
+          email: overlay.querySelector('#f-email').value.trim(),
           password: overlay.querySelector('#f-password').value,
           display_name: overlay.querySelector('#f-display').value.trim(),
           role: overlay.querySelector('#f-role').value
@@ -478,6 +598,8 @@
 
         if (!payload.company_id) { showModalError(errorBox, '請選擇公司'); return; }
         if (!payload.user_id) { showModalError(errorBox, '請填寫 User ID'); return; }
+        if (!payload.email) { showModalError(errorBox, '請填寫 Email'); return; }
+        if (!EMAIL_RE.test(payload.email)) { showModalError(errorBox, 'Email 格式不正確'); return; }
         if (!payload.password) { showModalError(errorBox, '請填寫密碼'); return; }
 
         try {
@@ -494,8 +616,20 @@
       });
     }
 
-    // ===== 編輯使用者（公司 / 顯示名稱 / 角色 / 權限） =====
-    function buildEditModalHtml(user, permBox) {
+    // ===== 編輯使用者（公司 / Email / 顯示名稱 / 角色 / 目錄權限 / 細粒度權限） =====
+    function navPermBoxHtml(selectedKeys) {
+      const selected = Array.isArray(selectedKeys) ? new Set(selectedKeys) : null;
+      return NAV_PERM_ITEMS.map(item => `
+        <label${item.child ? ' class="nav-perm-child"' : ''}>
+          <input type="checkbox" data-nav-perm="${escapeHtml(item.key)}" ${selected === null || selected.has(item.key) ? 'checked' : ''} />
+          ${escapeHtml(item.label)}
+        </label>
+      `).join('');
+    }
+
+    function buildEditModalHtml(user, permBox, isSelf) {
+      const navLimit = Array.isArray(user.nav_permissions);
+      const dis = isSelf ? ' disabled' : '';
       return `
         <div class="modal">
           <h2>✏️ 編輯使用者 #${user.id}</h2>
@@ -503,7 +637,7 @@
 
           <div class="field">
             <label>公司</label>
-            <select id="f-company">
+            <select id="f-company"${dis}>
               ${companiesData.map(c => `<option value="${c.id}" ${Number(c.id) === Number(user.company_id) ? 'selected' : ''}>${escapeHtml(c.name)}${c.company_code ? ` (${escapeHtml(c.company_code)})` : ''}</option>`).join('')}
             </select>
             <div class="hint">變更公司後，此使用者的登入 Company ID 將隨之改變。</div>
@@ -515,17 +649,38 @@
           </div>
 
           <div class="field">
+            <label>Email（可作登入帳號）</label>
+            <input type="email" id="f-email" maxlength="120" value="${escapeHtml(user.email || '')}" placeholder="例如：alice@company.com" autocomplete="off" />
+            <div class="hint">同一公司不可重複；登入時可輸入 Email 或 User ID。</div>
+          </div>
+
+          <div class="field">
             <label>顯示名稱</label>
             <input type="text" id="f-display" maxlength="50" value="${escapeHtml(user.display_name || '')}" />
           </div>
 
           <div class="field">
             <label>角色</label>
-            <select id="f-role">
+            <select id="f-role"${dis}>
               <option value="customer" ${user.role === 'customer' ? 'selected' : ''}>客戶</option>
               <option value="staff" ${user.role === 'staff' ? 'selected' : ''}>內部員工</option>
               <option value="admin" ${user.role === 'admin' ? 'selected' : ''}>管理員</option>
             </select>
+          </div>
+
+          <div class="field">
+            <label>目錄權限（可見的功能）</label>
+            <label class="nav-perms-limit">
+              <input type="checkbox" id="f-nav-limit" ${navLimit ? 'checked' : ''}${dis} />
+              限制此使用者的目錄（不勾＝全部目錄可見）
+            </label>
+            <div class="nav-perms-tools">
+              <button type="button" class="btn" data-nav-all${dis}>全選</button>
+              <button type="button" class="btn" data-nav-none${dis}>全不選</button>
+              <span class="nav-perms-hint">角色本身仍會限制（例：客戶不能用 ULD 夾重）</span>
+            </div>
+            <div class="nav-perms-box${navLimit && !isSelf ? '' : ' is-disabled'}" id="f-nav-list">${navPermBoxHtml(user.nav_permissions)}</div>
+            <div class="hint">${isSelf ? '不能修改自己的目錄權限（避免把自己鎖在外面）。' : '取消勾選的目錄，該使用者登入後看不到（下次登入生效）。'}</div>
           </div>
 
           <div class="field">
@@ -544,31 +699,64 @@
 
     function showEditModal(user) {
       const perms = user.permissions || {};
+      const isSelf = !!(currentUser && Number(currentUser.id) === Number(user.id));
       const permBox = Object.keys(PERM_LABELS).map(key =>
-        `<label><input type="checkbox" data-perm="${key}" ${perms[key] ? 'checked' : ''} /> ${PERM_LABELS[key]}</label>`
+        `<label><input type="checkbox" data-perm="${key}" ${perms[key] ? 'checked' : ''} ${isSelf ? 'disabled' : ''} /> ${PERM_LABELS[key]}</label>`
       ).join('');
 
       const overlay = document.createElement('div');
       overlay.className = 'overlay';
-      overlay.innerHTML = buildEditModalHtml(user, permBox);
+      overlay.innerHTML = buildEditModalHtml(user, permBox, isSelf);
       document.body.appendChild(overlay);
 
       const errorBox = overlay.querySelector('#modal-error');
       setupModalClose(overlay);
 
+      // ===== 目錄權限：限制開關 / 全選 / 全不選 =====
+      const navLimitBox = overlay.querySelector('#f-nav-limit');
+      const navList = overlay.querySelector('#f-nav-list');
+      const navBoxes = () => Array.from(navList.querySelectorAll('[data-nav-perm]'));
+      const syncNavDisabled = () => {
+        const enabled = !isSelf && !!navLimitBox.checked;
+        navList.classList.toggle('is-disabled', !enabled);
+        navBoxes().forEach(cb => { cb.disabled = !enabled; });
+        overlay.querySelectorAll('[data-nav-all], [data-nav-none]').forEach(btn => { btn.disabled = !enabled; });
+      };
+      navLimitBox.addEventListener('change', syncNavDisabled);
+      overlay.querySelector('[data-nav-all]').addEventListener('click', () => {
+        if (navLimitBox.checked) navBoxes().forEach(cb => { cb.checked = true; });
+      });
+      overlay.querySelector('[data-nav-none]').addEventListener('click', () => {
+        if (navLimitBox.checked) navBoxes().forEach(cb => { cb.checked = false; });
+      });
+      syncNavDisabled();
+
       overlay.querySelector('#modal-save').addEventListener('click', async () => {
         errorBox.classList.remove('show');
+        const email = overlay.querySelector('#f-email').value.trim();
+        if (email && !EMAIL_RE.test(email)) {
+          showModalError(errorBox, 'Email 格式不正確');
+          return;
+        }
+
         const payload = {
-          company_id: overlay.querySelector('#f-company').value,
           display_name: overlay.querySelector('#f-display').value.trim(),
-          role: overlay.querySelector('#f-role').value
+          email
         };
-        // 收集權限勾選
-        const permsPayload = {};
-        overlay.querySelectorAll('[data-perm]').forEach(cb => {
-          permsPayload[cb.dataset.perm] = cb.checked;
-        });
-        payload.permissions = permsPayload;
+        if (!isSelf) {
+          payload.company_id = overlay.querySelector('#f-company').value;
+          payload.role = overlay.querySelector('#f-role').value;
+          // 收集權限勾選
+          const permsPayload = {};
+          overlay.querySelectorAll('[data-perm]').forEach(cb => {
+            permsPayload[cb.dataset.perm] = cb.checked;
+          });
+          payload.permissions = permsPayload;
+          // 目錄權限：不限制 → null；有限制 → 勾選的 key 清單
+          payload.nav_permissions = navLimitBox.checked
+            ? navBoxes().filter(cb => cb.checked).map(cb => cb.dataset.navPerm)
+            : null;
+        }
 
         try {
           await apiFetch(`/api/auth/users/${user.id}`, {
@@ -591,6 +779,7 @@
           <h2>🔑 重設密碼</h2>
           <p style="color:var(--text-muted);font-size:0.9rem;margin:0 0 16px;">
             帳號：<strong>${escapeHtml(user.user_id)}</strong>（${escapeHtml(user.company_name || '')}）
+            ${user.email ? `<br>Email：${escapeHtml(user.email)}` : ''}
           </p>
           <div class="form-error" id="modal-error"></div>
 
@@ -662,8 +851,192 @@
       }
     }
 
+    // ===== 密碼重設申請（登入頁用已登記 Email 送出 → admin 核准產生一次性連結） =====
+    const RESET_STATUS_LABELS = {
+      pending: '待核准',
+      approved: '已核准（待使用）',
+      used: '已使用',
+      rejected: '已拒絕',
+      expired: '已過期',
+      superseded: '已被取代'
+    };
+    let resetRequests = [];
+
+    async function loadResetRequests() {
+      const tbody = document.getElementById('reset-req-tbody');
+      try {
+        const result = await apiFetch('/api/auth/password-reset/requests?limit=100');
+        resetRequests = result.data || [];
+        renderResetRequests();
+        updateResetPendingUi();
+      } catch (err) {
+        if (tbody) {
+          tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state">載入失敗：${escapeHtml(err.message)}</div></td></tr>`;
+        }
+      }
+    }
+
+    function pendingResetCount() {
+      return resetRequests.filter(r => r.status === 'pending').length;
+    }
+
+    function updateResetPendingUi() {
+      const count = pendingResetCount();
+      const badge = document.getElementById('reset-req-badge');
+      if (badge) {
+        badge.textContent = String(count);
+        badge.hidden = count === 0;
+      }
+      const banner = document.getElementById('reset-pending-banner');
+      if (!banner) return;
+      if (count > 0) {
+        banner.innerHTML = `🔐 有 <strong>${count}</strong> 個密碼重設申請待處理。<a href="#" id="goto-reset-requests">前往處理 →</a>`;
+        banner.classList.add('show');
+        const link = document.getElementById('goto-reset-requests');
+        if (link) {
+          link.addEventListener('click', (e) => { e.preventDefault(); switchTab('reset-requests'); });
+        }
+      } else {
+        banner.classList.remove('show');
+        banner.textContent = '';
+      }
+    }
+
+    function renderResetRequests() {
+      const tbody = document.getElementById('reset-req-tbody');
+      if (!tbody) return;
+      if (!resetRequests.length) {
+        tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state">目前沒有重設申請。</div></td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = resetRequests.map(r => {
+        const label = RESET_STATUS_LABELS[r.status] || r.status;
+        const canApprove = r.status === 'pending' || r.status === 'approved';
+        const canReject = r.status === 'pending' || r.status === 'approved';
+        return `
+          <tr>
+            <td>${formatDateTime(r.requested_at)}</td>
+            <td>${escapeHtml(r.company_name || '-')}<br><code>${escapeHtml(r.company_code || '')}</code></td>
+            <td>
+              <strong>${escapeHtml(r.login_id || '-')}</strong>
+              <br><span style="color:var(--text-muted);font-size:0.8rem">${escapeHtml(r.display_name || '')}</span>
+            </td>
+            <td>${r.email ? escapeHtml(r.email) : '<span style="color:var(--text-muted)">—</span>'}</td>
+            <td><span class="reset-status reset-status-${escapeHtml(r.status)}">${escapeHtml(label)}</span></td>
+            <td>${r.status === 'approved' ? formatDateTime(r.expires_at) : '-'}</td>
+            <td class="row-actions">
+              ${canApprove ? `<button type="button" class="btn btn-primary" data-reset-action="approve" data-id="${r.id}">${r.status === 'approved' ? '重新產生連結' : '核准並產生連結'}</button>` : ''}
+              ${canReject ? `<button type="button" class="btn btn-danger" data-reset-action="reject" data-id="${r.id}">${r.status === 'approved' ? '作廢' : '拒絕'}</button>` : ''}
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      tbody.querySelectorAll('[data-reset-action]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = Number(btn.dataset.id);
+          if (btn.dataset.resetAction === 'approve') approveResetRequest(id);
+          else if (btn.dataset.resetAction === 'reject') rejectResetRequest(id);
+        });
+      });
+    }
+
+    async function approveResetRequest(id) {
+      const req = resetRequests.find(r => Number(r.id) === id);
+      if (!req) return;
+      if (!confirm(`核准「${req.login_id}」（${req.email || '無 Email'}）的重設申請，並產生一次性連結？\n請先確認本人身份再核准。`)) return;
+      try {
+        const result = await apiFetch(`/api/auth/password-reset/requests/${id}/approve`, { method: 'POST' });
+        await loadResetRequests();
+        showResetLinkModal(result);
+      } catch (err) {
+        alert(`核准失敗：${err.message}`);
+      }
+    }
+
+    async function rejectResetRequest(id) {
+      const req = resetRequests.find(r => Number(r.id) === id);
+      if (!req) return;
+      if (!confirm(`拒絕／作廢「${req.login_id}」的重設申請？`)) return;
+      try {
+        await apiFetch(`/api/auth/password-reset/requests/${id}/reject`, { method: 'POST' });
+        await loadResetRequests();
+      } catch (err) {
+        alert(`操作失敗：${err.message}`);
+      }
+    }
+
+    function copyText(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text);
+      }
+      return new Promise((resolve, reject) => {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+          resolve();
+        } catch (err) {
+          reject(err);
+        }
+      });
+    }
+
+    function showResetLinkModal(result) {
+      const link = window.location.origin + result.link;
+      const overlay = document.createElement('div');
+      overlay.className = 'overlay';
+      overlay.innerHTML = `
+        <div class="modal">
+          <h2>🔗 重設連結已產生</h2>
+          <p style="color:var(--text-muted);font-size:0.9rem;margin:0 0 16px;">
+            帳號：<strong>${escapeHtml(result.user && result.user.login_id)}</strong>
+            ${result.user && result.user.company_name ? `（${escapeHtml(result.user.company_name)}）` : ''}
+            <br>連結到期：<strong>${formatDateTime(result.expires_at)}</strong>
+            <br>只能用一次；重新產生會讓舊連結立即失效。
+          </p>
+          <div class="field">
+            <label>一次性重設連結</label>
+            <input type="text" class="reset-link-input" id="f-reset-link" readonly value="${escapeHtml(link)}" />
+            <div class="hint">請用電話／WhatsApp 等可靠方式交給本人，不要把連結貼在公開頻道。</div>
+          </div>
+          <div class="reset-link-actions">
+            <button type="button" class="btn btn-primary" id="f-reset-copy">📋 複製連結</button>
+            <a class="btn" href="${escapeHtml(link)}" target="_blank" rel="noopener">開啟連結</a>
+            <span class="reset-link-copied" id="f-reset-copied" hidden>已複製</span>
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn" id="modal-cancel">關閉</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+      setupModalClose(overlay);
+
+      overlay.querySelector('#f-reset-copy').addEventListener('click', async () => {
+        try {
+          await copyText(link);
+          const copied = overlay.querySelector('#f-reset-copied');
+          copied.hidden = false;
+          setTimeout(() => { copied.hidden = true; }, 2000);
+        } catch (err) {
+          alert('複製失敗，請手動選取連結。');
+        }
+      });
+
+      const input = overlay.querySelector('#f-reset-link');
+      input.focus();
+      input.select();
+    }
+
     // ===== Excel 匯入（批次建立） =====
-    // 對照欄位名稱（中英相容）：公司 / Company / Company Code / User ID / 密碼 / 顯示名稱 / 角色
+    // 對照欄位名稱（中英相容）：公司 / Company / Company Code / User ID / Email / 密碼 / 顯示名稱 / 角色
     function pickField(row, keys) {
       for (const k of keys) {
         if (row[k] !== undefined && row[k] !== null && String(row[k]).trim() !== '') return String(row[k]).trim();
@@ -687,6 +1060,7 @@
       return {
         company_id: companyId,
         user_id: pickField(row, ['User ID', '帳號', 'userId', 'user_id']),
+        email: pickField(row, ['Email', 'email', '電子郵件', '電郵']),
         password: pickField(row, ['密碼', 'Password', 'password']),
         display_name: pickField(row, ['顯示名稱', '名稱', 'display_name']),
         role: (pickField(row, ['角色', 'Role', 'role']) || 'customer').toLowerCase()
@@ -766,16 +1140,18 @@
     }
 
     // ===== Tab 切換 =====
+    function switchTab(tab) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      document.getElementById('tab-users').style.display = tab === 'users' ? '' : 'none';
+      document.getElementById('tab-reset-requests').style.display = tab === 'reset-requests' ? '' : 'none';
+      document.getElementById('tab-audit').style.display = tab === 'audit' ? '' : 'none';
+      if (tab === 'audit') loadAuditLog();
+      if (tab === 'reset-requests') loadResetRequests();
+    }
+
     function setupTabs() {
       document.querySelectorAll('.tab-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-          btn.classList.add('active');
-          const tab = btn.dataset.tab;
-          document.getElementById('tab-users').style.display = tab === 'users' ? '' : 'none';
-          document.getElementById('tab-audit').style.display = tab === 'audit' ? '' : 'none';
-          if (tab === 'audit') loadAuditLog();
-        });
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
       });
     }
 
@@ -786,6 +1162,7 @@
       try {
         await loadCompanies();
         await loadUsers();
+        await loadResetRequests();
       } catch (err) {
         alert(`載入失敗：${err.message}`);
       }

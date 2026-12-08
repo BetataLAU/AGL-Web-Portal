@@ -26,6 +26,8 @@
     "db:export": "node scripts/db-export.js",
     "db:import": "node scripts/db-import.js",
     "test:dbsnapshot": "node scripts/test-db-snapshot.js",
+    "test:users": "node scripts/test-users-email-nav.js",
+    "test:password-reset": "node scripts/test-password-reset.js",
     "hooks:install": "node scripts/install-hooks.js"
   },
   "dependencies": {

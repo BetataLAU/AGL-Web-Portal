@@ -128,19 +128,42 @@ Session-based 認證（express-session + bcryptjs），保護訂單系統與資�
 
 | 檔名 | 職責 |
 |------|------|
-| `auth-router.js` | 登入（Company Code + User ID + Password）、登出、`/me` 查詢登入狀態 |
-| `users-router.js` | 使用者 CRUD（admin only）、重設密碼、啟用/停用 |
+| `auth-router.js` | 登入（Company Code + User ID **或 Email** + Password）、登出、`/me` 查詢登入狀態 |
+| `users-router.js` | 使用者 CRUD（admin only；新增時 **Email 必填**、同公司唯一）、重設密碼、啟用/停用、目錄權限 |
+| `helpers.js` | 角色預設權限、目錄 key 白名單／清理（`NAV_PERMISSION_KEYS`、`sanitizeNavPermissions`、`resolveNavPermissions`）、最後一個 admin 保護、審計日誌 |
 | `middleware.js` | `requireAuth` / `requireRole` 權限檢查 |
 
 **角色**：`admin`（使用者管理/資料庫）、`staff`（內部員工，含資料庫）、`customer`（客戶，只能看自己公司的訂單）。
 
+**Email 登記／登入（2026-12-08）**：`users` 新增 `email` 欄位（舊 DB 由 `PRAGMA`＋`ALTER TABLE` 補）。`POST /api/auth/users` **必須有合法 Email**（`^[^\s@]+@[^\s@]+\.[^\s@]+$`、上限 120 字），一律轉小寫儲存，**同一公司內不可重複**（與 User ID 一樣是 app 層檢查，因為 SQLite 的 UNIQUE 不擋 NULL）。登入時 `userId` 欄位可填 **User ID 或 Email**（`LOWER(user_id) = LOWER(?) OR LOWER(IFNULL(email,'')) = LOWER(?)`），Company Code 仍然要填。Excel 批次匯入／`PUT /api/auth/users/:id` 的 Email 是**選填**（可留空清除），方便舊帳號補登記。
+
+**目錄權限（nav_permissions，2026-12-08）**：`users.nav_permissions` 存 JSON 陣列，key 與 `index.html` 的 `.nav-item` href 完全一致（`#section-*` 或 `xxx.html`，共 13 項，白名單在 `routes/auth/helpers.js` 的 `NAV_PERMISSION_KEYS`）。語意：**NULL／空字串＝不限制**（所有目錄可見，預設）、`[]`＝全部隱藏、`["#section-orders", …]`＝只顯示清單內。`users.html` 的「編輯」→「目錄權限」有「限制此使用者的目錄」開關＋全選／全不選；`auth.js` 在登入後把不在清單內的 nav 項目 `display:none` 並標 `data-nav-restricted`（role 限制仍優先，不會被放寬）。**不能修改自己的目錄權限**（API 回 400，UI 會 disable，避免把自己鎖在外面）；權限存在 session，**改完要該使用者重新登入才生效**。`npm run test:users`（`scripts/test-users-email-nav.js`）。
+
+**忘記密碼／用已登記 Email 重設（2026-12-08，admin 審批制）**：登入頁 `login.html` 的「忘記密碼？用已登記 Email 重設」→ 填 **Company ID ＋ 已登記 Email** 送出申請。流程刻意做成「人工審批」，不寄信（系統沒有 SMTP）：
+
+| 步驟 | 端點（`routes/auth/auth-router.js`） | 說明 |
+|---|---|---|
+| 1. 送出申請 | `POST /api/auth/password-reset/request`（**公開**） | 只比對 `LOWER(IFNULL(users.email,''))` ＋ 公司代碼；**不論帳號存在／停用與否都回完全相同的訊息**（防列舉）。限流：同一帳號 1 小時 3 次、同一 IP 15 分鐘 8 次（超過回 **429**，但文字仍相同）。已有 pending 申請時不重複建立，回 `already_pending` |
+| 2. 待審清單 | `GET /api/auth/password-reset/requests?status=`（**admin**） | `users.html` 的「🔐 重設申請」分頁（含待審數量 `#reset-req-badge`；主分頁有 `#reset-pending-banner` 提醒） |
+| 3. 核准 | `POST /api/auth/password-reset/requests/:id/approve`（**admin**） | 產生 **32 bytes 亂數 token**，DB 只存 **SHA-256 hash**（`token_hash`）；有效期 **60 分鐘**、**單次使用**。明文 token 只在這次回應出現一次，前端以 `showResetLinkModal()` 顯示 `…/login.html?reset=<token>` ＋ 複製按鈕，由 admin 自己用安全管道（電話／WhatsApp）交給本人 |
+| 3'. 拒絕 | `POST /api/auth/password-reset/requests/:id/reject`（**admin**） | 狀態改 `rejected`，可帶 `note` |
+| 4. 驗證連結 | `GET /api/auth/password-reset/check?token=`（**公開**） | 回 `{ valid, reason, companyCode, userId }`；`login.html` 開啟 `?reset=` 時**不做自動跳轉到 index.html**，直接顯示「設定新密碼」面板 |
+| 5. 設定新密碼 | `POST /api/auth/password-reset/complete`（**公開**） | 驗證 token（存在／未過期／未使用）→ bcrypt 寫入 `users.password_hash`、清 `failed_attempts`／`locked_until` → 狀態改 `used`；成功後導回登入頁並**預填 Company ID／User ID** |
+
+- **狀態機**：`pending → approved → used`；另有 `rejected`、`expired`（過期）、`superseded`（被作廢）。
+- **自動作廢**：同一使用者又有新申請被核准、或 admin 在使用者管理按「重設密碼」手動改密碼（`PUT /api/auth/users/:id/reset-password`）→ 該使用者所有 `pending`／`approved` 的紀錄立即改 `superseded`／`expired`，舊連結立刻失效（避免舊信／舊連結留後門）。刪除使用者會一併刪掉他的申請（`DELETE /api/auth/users/:id`）。
+- **資料表**：`password_reset_requests`（`id, user_id, company_id, email, status, token_hash, requested_ip, requested_at, expires_at, approved_by, approved_at, used_at, note`＋`idx_prr_status`／`idx_prr_user`），建表在 `db/database.js`（`CREATE TABLE IF NOT EXISTS`，舊 DB 自動補）。
+- **審計**：`password_reset.request`／`approve`／`reject`／`complete` 都寫 `audit_log`（`writeAuditLog` 已支援無 session 的 actor 物件，因為送出申請時還沒登入）。
+- **⚠️ 順手修掉的老 bug**：`GET /api/auth/audit-log` 先前一直 404 —— handler 寫在 `routes/auth/users-router.js`，但那支 router 掛在 `/api/auth/users`（實際路徑變成 `/api/auth/users/audit-log`）。已搬到 `routes/auth/auth-router.js`（掛 `/api/auth`），使用者管理的審計紀錄分頁與測試才正常。
+- **測試**：`npm run test:password-reset`（`scripts/test-password-reset.js`，自帶伺服器＋暫存 DB，**69 項**：防列舉／限流／token 過期・重用・亂數／核准・拒絕・完成／手動重設與刪除的連帶作廢／審計紀錄）。
+
 **資料隔離**：`routes/orders/orders-router.js` 對 customer 角色強制 `AND o.customer_company_id = session.company_id` 過濾；單筆操作（GET/PUT/DELETE）先驗證訂單屬於自己的公司；新增訂單時 `customer_company_id` 強制為 session 內的公司。
 
-**資料表**：`users`（company_id, user_id, password_hash, display_name, role, is_active）；`companies` 的 `company_code`（登入用公司短碼）**建表時就有**（`CREATE TABLE companies` 內含；舊 DB 由 `PRAGMA`＋`ALTER TABLE` 補）。
+**資料表**：`users`（company_id, user_id, password_hash, display_name, **email**, role, is_active, permissions, **nav_permissions**）；`companies` 的 `company_code`（登入用公司短碼）**建表時就有**（`CREATE TABLE companies` 內含；舊 DB 由 `PRAGMA`＋`ALTER TABLE` 補）。
 
 **預設管理員**：`scripts/seed-admin.js` 啟動時自動建立 `AGL / admin / admin123`（僅全新環境）。`server.js` **必須等 `db.ready`**（`db/database.js` 匯出的 Promise，代表建表與相容性 `ALTER TABLE` 都完成）才 `execFile` 這支，否則全新 DB 會因 `companies.company_code` 還不存在而 seed 失敗（→ 沒有 admin）。
 
-**前端**：`login.html`（獨立登入頁）、`users.html`（使用者管理，admin only）、`js/auth.js`（Sidebar 登入狀態與鎖頭控制）、`js/utils/api.js`（401 自動跳轉登入頁）、`main.js`（受保護區塊僅登入後初始化）。
+**前端**：`login.html`（獨立登入頁，User ID / Email 皆可）、`users.html`（使用者管理，admin only；列表含 Email 欄、編輯視窗含「目錄權限」）、`js/auth.js`（Sidebar 登入狀態、鎖頭與目錄權限控制）、`js/utils/api.js`（401 自動跳轉登入頁）、`main.js`（受保護區塊僅登入後初始化）。
 
 **側邊欄排序（拖曳調整目錄順序）**：`js/main.js` 的 `setupSidebarReorder()` 寫入 localStorage（立即生效）＋ `PUT /api/auth/me/nav-order`（依使用者持久化，`users.sidebar_nav_order`）。合法 key 為 `#section-*` 與 `*.html`（頁面連結如 `sli-eli-layout.html` / `users.html` **不可漏**，否則存入時被過濾 → 該項目會浮回最上方，看起來像「位置沒記住」）。新增頁面時也要把 key 加進 `scripts/fix-nav-order.js` 的 `DEFAULT_ORDER`（既有使用者才不會被排到最後）。前端套用排序時，未被列到的項目一律補到最後（不浮到最上方）。修復既有資料：`node scripts/fix-nav-order.js`；API 測試：`node scripts/test-nav-order.js [port]`；前端邏輯測試（stub DOM 載入 main.js）：`node scripts/test-nav-order-frontend.js`。
 
@@ -149,7 +172,7 @@ Session-based 認證（express-session + bcryptjs），保護訂單系統與資�
 **注意**：
 - `auth.js` 的 `fetchCurrentUser` 不可用 `apiFetch`（401 會跳轉）；需用原生 fetch 且 401 回 null
 - `login.html` 不可引入 `api.js`（登入失敗 401 會造成無限跳轉），用原生 fetch
-- Session 使用 MemoryStore（僅適合單機開發）；正式部署多 process 需換 store
+- Session 使用 SQLite store（`db/sessions.db`，由 `SESSIONS_DIR`／`DATA_DIR` 覆寫）→ 伺服器重啟後登入狀態仍保留；不是 MemoryStore。
 - `users.html` 內 `escapeHtml` 須用 `\x26` 跳脫 `&` 避免 XML/HTML 解碼問題
 
 ## Shipper Role Project（routes/xls-booking.js）
@@ -467,6 +490,7 @@ Session-based 認證（express-session + bcryptjs），保護訂單系統與資�
 
 - **入口**：`public/index.html` 的 `#section-loadsim`＋`public/js/loadsim.js`（`type="module"`，`window.setupLoadsimSection` 由 `main.js` 的 `DOMContentLoaded` 呼叫，**免登入**）
 - **模組**：`loadsim/units.js`（cm↔inch，內部一律 cm；**cm 顯示取整數、inch 1 位小數**）、`geometry.js`（6 方向／AABB 重疊／輪廓半平面＋凹多邊形／支撐／自動疊放高度）、`uld-specs.js`（26 個 **HACTL** 板型規格＋覆寫）、`state.js`（貨物清單／localStorage／Undo／**快照 `loadsimSnapshot()`＋`loadsimApplySnapshot()`**）、`plans.js`（**存檔：本機多份／雲端 API／匯出・匯入 JSON**）、`weight.js`（重量與利用率）、`autoplace.js`（自動放置）、`colors.js`（主題色／rgba／明暗）、`render3d.js`（**3D 主視圖**：自行透視投影＋背面剔除＋由遠到近）、`render.js`（2D 剖面視圖＋視圖分派 facade）、`drag.js`（Pointer Events／視角旋轉／縮放）
+- **多 ULD（2026-12-08，同一時間 1–4 塊）**：如果需要，可以同時處理最多 **4 塊 ULD**。`state.js` 新增 `loadsimState.units[]`（`{ id: 1..4, uldCode, plateType, specOverrides }`）＋`activeUnitId`；每件貨物以 `unitId` 記歸屬（舊資料沒有 `unitId` 一律當第 1 塊，快照 v1 完全相容）。**板型／板底／尺寸覆寫各自獨立**，切換分頁只換「畫布／表單／待裝清單／摘要」，不動資料。`loadsimState.uldCode / plateType / specOverrides` 保留成 getter/setter **直接代理作用中的那一塊**，所以 render／geometry／drag／舊測試都不用改。`loadsim.js` 的 `#loadsim-ulds`（`#loadsim-ulds-list`＝`role="tablist"`＋`#loadsim-uld-add`）每塊一張 `.loadsim-uld-tab`：迷你 SVG 俯視圖（板底＋已上板貨物位置）＋`ULD n`＋板型代碼＋件數／貨重／容積利用率＋超重或接近上限警示，`✕` 移除（>1 塊才顯示；該塊貨物一併刪除，可 Ctrl+Z）。鍵盤：Enter／空白切換、←→ 在分頁之間移動（焦點會跟著走）。**貨物在 ULD 之間搬移**：明細列最後一欄的下拉（多 ULD 時才出現，`data-action="move-unit"`）選「ULD n」，或把整列**拖到上面的分頁**（`dragover`／`drop`，`.loadsim-uld-tab.is-drop-target`）→ `loadsimAssignItemUnit()`（`unitId` 改那一塊、變回**待裝**、位置歸零、push Undo），來源那一塊再 `loadsimSettleBoard({ unitId })` 讓上方貨物落下（`settle.js` 的 `options.unitId`，預設仍是作用中的那一塊）。存檔快照升到 **v2**（`units`／`activeUnitId`／item `unitId`，頂層 `uldCode/plateType/specOverrides` 同步作用中的那一塊）、`plans.js` 的 `loadsimPlanSummary()` 彙總 1–4 塊（件數／重量／板數）、存檔清單顯示「n 板」。測試：`test-loadsim-frontend.js` §35（19 項：分頁／切換／獨立板型／快照／上限 4 塊／移除／搬移）＋ `test-loadsim-plans.js` §7。
 - **存檔 / 載入（2026-11）**：工具列「💾 存檔」＝填名稱後「存到本機」（`localStorage['loadsim-plans-v1']`，可命名多份、上限 30 份、同名覆蓋、免登入）或「存到雲端」（`/api/loadsim/plans`，**admin / staff 登入後才能用**，換電腦／同事共用）；「📂 我的存檔」＝本機＋雲端清單（載入／改名／刪除）＋「⬇ 匯出目前這塊板」／「⬆ 匯入 JSON」（帶檔備份、可傳給同事）。三種位置存的是**同一份 snapshot**（`state.loadsimSnapshot()`：`unit / uldCode / plateType / items(尺寸・重量・擺位・旋轉・MAWB) / 檢查選項 / specOverrides / seq / savedAt`；重量・CBM・利用率載入後重算）。載入前會 `loadsimPushHistory()`，所以 **Ctrl+Z 可回到載入前**；`loadsimApplySnapshot()` 會驗證板型、修復缺號／重複的貨物 id、重算 `seq`。板型設定覆蓋值（`specOverrides`）一定要一起存，否則載入後板型尺寸會跑掉
 - **視圖**：預設 **3D**（`render3d.js`，Canvas 2D 自行投影、無 Three.js）；可切「2D 剖面」＝俯視圖（寬 Z × 長 X）＋前視圖（寬 Z × 高 Y）
 - **3D 互動**：拖曳貨物＝水平面移動並**自動疊在下方最高的合格支撐面**；拖到板後方的**暫存區**＝暫時移出板外（`staged`，不計重量、不做輪廓／重疊判定）；空白處／右鍵拖曳＝轉視角（yaw/pitch）；滾輪或雙指＝縮放 0.55–3×；雙擊或 `R`＝6 方向旋轉（觸控連點兩下同樣旋轉）；選取後 ↑↓←→＝往**螢幕方向**移動（3D 依目前視角換算，見下方「方向鍵微調」）；`Del`＝移出；`Ctrl+Z`＝復原

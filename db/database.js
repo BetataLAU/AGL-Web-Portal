@@ -125,6 +125,8 @@ db.serialize(() => {
   // 角色：admin（管理員，可管理使用者與看所有資料）、staff（內部員工）、customer（客戶，只能看自己的訂單）
   // failed_attempts：連續密碼錯誤次數；locked_until：帳號鎖定到期時間（試錯上限）
   // last_login_at：上次登入時間；permissions：JSON 權限開關（細粒度權限用）
+  // email：登記用 Email（同公司唯一、不分大小寫；可用來登入）
+  // nav_permissions：JSON 陣列，允許看到的側邊欄目錄 key（NULL＝全部，'[]'＝全部隱藏）
   db.run(`
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -132,16 +134,44 @@ db.serialize(() => {
       user_id TEXT NOT NULL,
       password_hash TEXT NOT NULL,
       display_name TEXT,
+      email TEXT,
       role TEXT DEFAULT 'customer',
       is_active INTEGER DEFAULT 1,
       failed_attempts INTEGER DEFAULT 0,
       locked_until DATETIME,
       last_login_at DATETIME,
       permissions TEXT,
+      nav_permissions TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(company_id, user_id)
     )
   `);
+
+  // ===== 登入系統：忘記密碼（重設申請）=====
+  // 流程：login.html 用「已登記 Email」送出申請 → 管理員在 users.html 核准
+  //      → 產生一次性重設連結（60 分鐘、只能用一次）由管理員轉交 → login.html?reset=… 設定新密碼
+  // status：pending（待核准）| approved（已核准，等使用者使用）| used（已使用）
+  //         | rejected（被拒絕）| expired（連結過期）| superseded（被較新申請／管理員手動重設取代）
+  // token_hash：只存 SHA-256；明文 token 僅在核准當下回給管理員，不落 DB
+  db.run(`
+    CREATE TABLE IF NOT EXISTS password_reset_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      company_id INTEGER NOT NULL,
+      email TEXT,
+      status TEXT DEFAULT 'pending',
+      token_hash TEXT,
+      requested_ip TEXT,
+      requested_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      expires_at DATETIME,
+      approved_by TEXT,
+      approved_at DATETIME,
+      used_at DATETIME,
+      note TEXT
+    )
+  `);
+  db.run("CREATE INDEX IF NOT EXISTS idx_prr_status ON password_reset_requests(status)");
+  db.run("CREATE INDEX IF NOT EXISTS idx_prr_user ON password_reset_requests(user_id)");
 
   // users 表相容性：補上試錯上限 / 上次登入 / 權限欄位
   db.all("PRAGMA table_info(users)", [], (err, userCols) => {
@@ -165,6 +195,8 @@ db.serialize(() => {
     ensureUserColumn('locked_until', 'DATETIME');
     ensureUserColumn('last_login_at', 'DATETIME');
     ensureUserColumn('permissions', 'TEXT');
+    ensureUserColumn('email', 'TEXT'); // 登記用 Email（可作登入帳號）
+    ensureUserColumn('nav_permissions', 'TEXT'); // 目錄權限（JSON 陣列；NULL＝全部）
     ensureUserColumn('sidebar_bg_url', 'TEXT'); // 登入卡背景圖（伺服器端持久化）
     ensureUserColumn('sidebar_nav_order', 'TEXT'); // 側邊欄導航自訂排序（JSON 陣列，伺服器端持久化）
   });

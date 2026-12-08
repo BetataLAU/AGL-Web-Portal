@@ -682,7 +682,8 @@ function loadsimDraw2D(options) {
       ctx.font = '600 10px Inter, "Segoe UI", Arial, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(stage.label || '暫存區', stageX + stageW / 2, stageY + stageH / 2);
+      // 暫存區由所有 ULD 共用
+      ctx.fillText(stage.label ? `${stage.label}（共用）` : '暫存區', stageX + stageW / 2, stageY + stageH / 2);
     }
     ctx.restore();
   });

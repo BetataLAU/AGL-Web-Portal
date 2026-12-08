@@ -93,8 +93,14 @@ function summarize(snapshot, provided) {
   const cargoKg = board.reduce((sum, item) => sum + num(item.weight), 0);
   const round1 = value => Math.round(value * 10) / 10;
 
+  // 1 份存檔＝整個工作區（1–4 塊 ULD）→ 塊數從 snapshot.units 自己數
+  const unitCount = Array.isArray(snapshot.units) && snapshot.units.length
+    ? Math.min(4, snapshot.units.filter(Boolean).length)
+    : 1;
+
   const fallback = {
     itemCount: items.length,
+    unitCount,
     boardCount: board.length,
     totalKg: round1(cargoKg),
     grossKg: round1(cargoKg),
@@ -114,6 +120,7 @@ function summarize(snapshot, provided) {
 
   return {
     itemCount: clampInt(src.itemCount, 0, MAX_ITEMS, fallback.itemCount),
+    unitCount: clampInt(src.unitCount, 1, 4, fallback.unitCount),
     boardCount: clampInt(src.boardCount, 0, MAX_ITEMS, fallback.boardCount),
     totalKg: clampNum(src.totalKg, 0, 1e7, fallback.totalKg),
     grossKg: clampNum(src.grossKg, 0, 1e7, fallback.grossKg),
@@ -129,6 +136,7 @@ function serializeRow(row, withSnapshot) {
     name: row.name,
     uld_code: row.uld_code,
     plate_type: row.plate_type,
+    unit_count: row.unit_count,
     item_count: row.item_count,
     board_count: row.board_count,
     total_kg: row.total_kg,
@@ -151,9 +159,15 @@ function serializeRow(row, withSnapshot) {
 }
 
 function snapshotColumns(snapshot, summary) {
+  // 1 份存檔＝整個工作區；uld_code 存「第一塊的板型（多塊時帶 ×n）」方便清單顯示
+  const unitList = Array.isArray(snapshot.units) ? snapshot.units.filter(Boolean).slice(0, 4) : [];
+  const primaryCode = String((unitList[0] && unitList[0].uldCode) || snapshot.uldCode || '');
   return [
-    String(snapshot.uldCode || '').slice(0, 40),
+    (summary.unitCount > 1
+      ? `${primaryCode || 'ULD'} ×${summary.unitCount}`
+      : primaryCode).slice(0, 40),
     snapshot.plateType === 'thick' ? 'thick' : 'thin',
+    summary.unitCount,
     summary.itemCount,
     summary.boardCount,
     summary.totalKg,
@@ -170,7 +184,7 @@ const handle = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 // ===== 清單（不含 snapshot）=====
 router.get('/plans', handle(async (req, res) => {
   const rows = await dbAll(
-    `SELECT id, name, uld_code, plate_type, item_count, board_count, total_kg, gross_kg,
+    `SELECT id, name, uld_code, plate_type, unit_count, item_count, board_count, total_kg, gross_kg,
             utilization_pct, saved_at, created_by, updated_by, created_at, updated_at
        FROM loadsim_plans
       ORDER BY datetime(COALESCE(saved_at, created_at)) DESC, id DESC
@@ -203,9 +217,9 @@ router.post('/plans', handle(async (req, res) => {
   const actor = actorOf(req);
   const result = await dbRun(
     `INSERT INTO loadsim_plans
-       (name, uld_code, plate_type, item_count, board_count, total_kg, gross_kg,
+       (name, uld_code, plate_type, unit_count, item_count, board_count, total_kg, gross_kg,
         utilization_pct, saved_at, snapshot, created_by, updated_by, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
     [name, ...snapshotColumns(snapshot, summary), actor, actor]
   );
   const row = await dbGet('SELECT * FROM loadsim_plans WHERE id = ?', [result.lastID]);
@@ -237,10 +251,10 @@ router.put('/plans/:id', handle(async (req, res) => {
     const summary = summarize(snapshot, body.summary);
     await dbRun(
       `UPDATE loadsim_plans
-          SET name = ?, uld_code = ?, plate_type = ?, item_count = ?, board_count = ?,
-              total_kg = ?, gross_kg = ?, utilization_pct = ?, saved_at = ?, snapshot = ?,
-              updated_by = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?`,
+         SET name = ?, uld_code = ?, plate_type = ?, unit_count = ?, item_count = ?, board_count = ?,
+             total_kg = ?, gross_kg = ?, utilization_pct = ?, saved_at = ?, snapshot = ?,
+             updated_by = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
       [name, ...snapshotColumns(snapshot, summary), actor, id]
     );
   } else {

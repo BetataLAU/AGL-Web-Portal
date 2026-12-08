@@ -16,14 +16,17 @@ import {
   loadsimGetItem, loadsimPlaceItem, loadsimSnapshot, loadsimApplySnapshot, loadsimPushHistory,
   // 多 ULD（同一時間 1–4 塊）
   LOADSIM_ULD_LIMIT, loadsimUnitList, loadsimActiveUnit, loadsimUnitById, loadsimActiveItems,
-  loadsimAddUnit, loadsimRemoveUnit, loadsimSetActiveUnit, loadsimCanAddUnit, loadsimAssignItemUnit
+  loadsimAddUnit, loadsimRemoveUnit, loadsimSetActiveUnit, loadsimCanAddUnit, loadsimAssignItemUnit,
+  loadsimStagedItemsAll,
+  // 「不可以 up-side-down」（全域 ＋ 逐件）
+  loadsimSetNoUpsideDown, loadsimSetItemNoUpsideDown, loadsimSnapItemUpright
 } from './loadsim/state.js';
 import {
   loadsimLocalPlans, loadsimLocalSavePlan, loadsimLocalGetPlan, loadsimLocalRenamePlan,
   loadsimLocalDeletePlan, loadsimPlanSummary, loadsimPlanDefaultName, loadsimPlanMetaText,
   loadsimNormalizePlanName, loadsimBuildExportFile, loadsimParseImport, loadsimFetchSession,
   loadsimCanUseCloud, loadsimCloudList, loadsimCloudGet, loadsimCloudSave, loadsimCloudRename,
-  loadsimCloudDelete, LOADSIM_PLAN_NAME_MAX
+  loadsimCloudDelete, LOADSIM_PLAN_NAME_MAX, loadsimSnapshotUnitCodes
 } from './loadsim/plans.js';
 
 import {
@@ -38,7 +41,8 @@ import { loadsimFindAutoPlacement } from './loadsim/autoplace.js';
 import { loadsimSettleBoard } from './loadsim/settle.js';
 import { loadsimSummarize, loadsimWeightLevel, loadsimItemCbm } from './loadsim/weight.js';
 import {
-  loadsimDimsOf, loadsimExtents, loadsimEvaluatePlacement
+  loadsimDimsOf, loadsimExtents, loadsimEvaluatePlacement,
+  loadsimStageAt, loadsimMapStagePosition, loadsimIsFlatOrient
 } from './loadsim/geometry.js';
 
 let initialized = false;
@@ -180,6 +184,7 @@ export function setupLoadsimSection() {
     btnSpec: document.getElementById('loadsim-btn-spec'),
     btnClear: document.getElementById('loadsim-btn-clear'),
     toggleOverhang: document.getElementById('loadsim-strict-overhang'),
+    toggleNoUpsideDown: document.getElementById('loadsim-no-upside-down'),
     toggleSupport: document.getElementById('loadsim-require-support'),
     supportMin: document.getElementById('loadsim-support-min'),
     toggleSupportArea: document.getElementById('loadsim-support-area-enabled'),
@@ -218,6 +223,8 @@ export function setupLoadsimSection() {
     render: scheduleRender,
     notify: showToast,
     getSpec: currentSpec,
+    // 共用暫存貨物在別塊 ULD 畫面上是「換算後」的位置 → 拖曳要以看到的位置為起點
+    itemForCanvas,
     // 點一下畫布上的貨物（沒有拖動）→ 該件在畫布上閃爍（與點明細列一致）＋載入 ① 表單修改
     onItemClick: id => {
       highlightItem(id);
@@ -462,6 +469,15 @@ function wireToolbar() {
     });
   }
 
+  // 「不可以 up-side-down」：勾選＝所有貨物只能貼平旋轉（已側倒／前倒的自動轉回正放）
+  // 逐件可在明細表的「up-side-down」欄個別切換
+  if (els.toggleNoUpsideDown) {
+    els.toggleNoUpsideDown.checked = !!loadsimState.noUpsideDown;
+    els.toggleNoUpsideDown.addEventListener('change', () => {
+      applyNoUpsideDownGlobal(!!els.toggleNoUpsideDown.checked);
+    });
+  }
+
   // 「上貨需壓在下方貨物 X% 面積」開關（取消勾選＝有支撐即可，不看面積比例）
   if (els.toggleSupportArea) {
     els.toggleSupportArea.checked = loadsimState.supportAreaEnabled !== false;
@@ -542,6 +558,43 @@ function specOfUnit(unit) {
 
 function uldUnitItems(unitId) {
   return loadsimState.items.filter(item => (Number(item.unitId) || 1) === Number(unitId));
+}
+
+// ===== 共用暫存區（所有 ULD 共用同一組暫存位置）=====
+// 貨物拖到板外暫存後不再只屬於某一塊 ULD：所有 ULD 的畫布與明細列都看得到，
+// 也可以直接拖到任何一塊板上（放上板才歸屬那一塊）。
+// 暫存座標是以「暫存時那一塊 ULD 的板型」量出來的（item.stageUnitId）；換到板面大小
+// 不同的 ULD 顯示時要換算回那一塊的暫存區，否則會跑到畫面外（看起來像消失）。
+function stagedFrameSpec(item) {
+  const id = Number(item.stageUnitId) || Number(item.unitId) || Number(loadsimActiveUnit().id);
+  const unit = loadsimUnitById(id);
+  return unit ? specOfUnit(unit) : currentSpec();
+}
+
+// 顯示用的暫存貨物：已經落在這一塊的暫存區就照原座標，否則換算到同一區
+function stagedViewItem(item, spec) {
+  if (loadsimStageAt(loadsimExtents(item), spec)) return item;
+  const pos = loadsimMapStagePosition(item, stagedFrameSpec(item), spec);
+  return Object.assign({}, item, { x: pos.x, z: pos.z, y: 0 });
+}
+
+// 這一塊 ULD 要畫／列出的貨物＝自己的貨物＋其他 ULD 的共用暫存貨物
+function canvasItems(spec) {
+  const target = spec || currentSpec();
+  const own = loadsimActiveItems();
+  const ownIds = new Set(own.map(item => item.id));
+  // 自己的貨物裡，暫存的也要確認座標落在「這一塊」的暫存區（換過板型／剛從別塊拖回來）
+  const mappedOwn = own.map(item => (item.placed && item.staged ? stagedViewItem(item, target) : item));
+  const shared = loadsimStagedItemsAll()
+    .filter(item => !ownIds.has(item.id))
+    .map(item => stagedViewItem(item, target));
+  return shared.length ? mappedOwn.concat(shared) : mappedOwn;
+}
+
+// 拖曳時用「畫面上實際的位置」（暫存貨物可能是換算後的座標）
+function itemForCanvas(item) {
+  if (!item || !item.placed || !item.staged) return item;
+  return stagedViewItem(item, currentSpec());
 }
 
 // 迷你俯視圖：板底範圍（viewBox＝baseL × baseW cm）＋已上板貨物的位置與顏色
@@ -950,6 +1003,100 @@ function syncOptionInputs() {
   if (els.itemMaxKg) els.itemMaxKg.disabled = loadsimState.itemMaxEnabled === false;
   if (els.toggleSupportArea) els.toggleSupportArea.checked = loadsimState.supportAreaEnabled !== false;
   if (els.toggleItemMax) els.toggleItemMax.checked = loadsimState.itemMaxEnabled !== false;
+  if (els.toggleNoUpsideDown) els.toggleNoUpsideDown.checked = !!loadsimState.noUpsideDown;
+}
+
+// ===== 「不可以 up-side-down」=====
+// 放置判定的共用選項（與拖曳／自動放置同一套）
+function placementOptions() {
+  return {
+    allowOverhang: loadsimState.allowOverhang,
+    requireSupport: loadsimState.requireSupport,
+    supportMinPct: loadsimState.supportMinPct,
+    supportAreaEnabled: loadsimState.supportAreaEnabled
+  };
+}
+
+// 把「側倒／前倒」的貨物轉回正放（貼平、原高度軸向上）。
+// 在板上放不下 → 用自動放置找位置；仍然放不下就保留原方向並回報（不讓資料變成重疊）。
+function snapTiltedItemsUpright(ids) {
+  let snapped = 0;
+  const failed = [];
+  (ids || []).forEach((rawId) => {
+    const item = loadsimGetItem(rawId);
+    if (!item || loadsimIsFlatOrient(item.orient)) return;
+    // 待裝／暫存：不在板上 → 直接轉回正放（沒有重疊問題）
+    if (!item.placed || item.staged) {
+      loadsimSnapItemUpright(item.id);
+      snapped += 1;
+      return;
+    }
+    // 板上：用「那一件所屬 ULD」的板型與同板貨物判定（可能在別的分頁）
+    const unit = loadsimUnitById(item.unitId) || loadsimActiveUnit();
+    const spec = specOfUnit(unit);
+    const others = uldUnitItems(unit.id).filter(other => other.placed && !other.staged && other.id !== item.id);
+    const candidate = { ...item, dims: { ...item.dims }, orient: 0 };
+    if (loadsimEvaluatePlacement(candidate, spec, others, placementOptions()).ok) {
+      loadsimSnapItemUpright(item.id);
+      snapped += 1;
+      return;
+    }
+    const found = loadsimFindAutoPlacement(candidate, spec, others, placementOptions());
+    if (found) {
+      loadsimSnapItemUpright(item.id, found);
+      snapped += 1;
+      return;
+    }
+    failed.push(Number(item.id));
+  });
+  return { snapped, failed };
+}
+
+// 全域「不可以 up-side-down」切換（勾選＝全部貨物貼平旋轉，已倒置的自動轉回正放）
+function applyNoUpsideDownGlobal(checked) {
+  const tilted = loadsimState.items
+    .filter(item => !loadsimIsFlatOrient(item.orient))
+    .map(item => Number(item.id));
+  if (checked && tilted.length) loadsimPushHistory();
+  loadsimSetNoUpsideDown(checked, { silent: true });
+  let result = { snapped: 0, failed: [] };
+  if (checked && tilted.length) result = snapTiltedItemsUpright(tilted);
+  loadsimSave();
+  loadsimEmit();
+
+  if (!checked) {
+    showToast('已取消「不可以 up-side-down」：雙擊可再翻轉到側倒／前倒');
+    return;
+  }
+  const parts = ['已開啟「不可以 up-side-down」：雙擊只在板面轉 90°'];
+  if (result.snapped) parts.push(`${result.snapped} 件已轉回正放`);
+  if (result.failed.length) {
+    parts.push(`#${result.failed.join('、#')} 轉回正放會放不下，請手動調整`);
+  }
+  showToast(parts.join('；'), result.failed.length ? 'warn' : 'ok');
+}
+
+// 逐件「不可以 up-side-down」（明細表的 checkbox）
+function toggleItemNoUpsideDown(id, checked) {
+  const item = loadsimGetItem(id);
+  if (!item) return;
+  const needsSnap = checked && !loadsimIsFlatOrient(item.orient);
+  if (needsSnap) loadsimPushHistory();
+  loadsimSetItemNoUpsideDown(id, checked, { silent: true });
+  let result = { snapped: 0, failed: [] };
+  if (needsSnap) result = snapTiltedItemsUpright([id]);
+  loadsimSave();
+  loadsimEmit();
+
+  if (!checked) {
+    showToast(`#${id} 可以倒置了（雙擊可翻到側倒／前倒）`);
+    return;
+  }
+  if (result.failed.length) {
+    showToast(`#${id} 已設為不可以 up-side-down，但轉回正放會放不下，請手動調整位置`, 'warn');
+    return;
+  }
+  showToast(result.snapped ? `#${id} 不可以 up-side-down（已轉回正放）` : `#${id} 不可以 up-side-down`, 'ok');
 }
 
 function exitEditMode(resetForm, options) {
@@ -1340,6 +1487,10 @@ function wireItemLines() {
     // ③ 移到其他 ULD 的下拉（給 change 處理，不要當成點列）
     if (target && String(target.tagName || '').toUpperCase() === 'SELECT') return;
 
+    // ④ 「不可以 up-side-down」checkbox（給 change 處理；不要載入 ① 表單）
+    if (target && String(target.tagName || '').toUpperCase() === 'INPUT' &&
+      target.dataset && target.dataset.action === 'toggle-item-upside') return;
+
     // ① 排序圖示
     const sortBtn = closest('[data-sort]');
     if (sortBtn && sortBtn.dataset && sortBtn.dataset.sort) {
@@ -1370,6 +1521,13 @@ function wireItemLines() {
   // 下拉選「ULD n」→ 把該件移到那一塊（會變回待裝）
   box.addEventListener('change', ev => {
     const target = ev.target;
+    // 「up-side-down」checkbox：逐件切換（勾選時若貨物是側倒／前倒 → 一併轉回正放）
+    if (target && String(target.tagName || '').toUpperCase() === 'INPUT' &&
+      target.dataset && target.dataset.action === 'toggle-item-upside') {
+      const itemId = Number(target.dataset.id);
+      if (itemId) toggleItemNoUpsideDown(itemId, !!target.checked);
+      return;
+    }
     const isMoveSelect = target && String(target.tagName || '').toUpperCase() === 'SELECT' &&
       target.dataset && target.dataset.action === 'move-unit';
     if (!isMoveSelect) return;
@@ -1448,8 +1606,9 @@ function moveItemToUnit(itemId, targetUnitId) {
 function deleteMawbWithSettle(mawb) {
   const key = String(mawb || '').trim();
   if (!key) return;
-  // 只刪「目前這塊 ULD」上這個 MAWB 的尺寸（其他 ULD 不動）
-  const ids = loadsimActiveItems()
+  // 只刪「目前這塊 ULD」上這個 MAWB 的尺寸（其他 ULD 板上的不動）；
+  // 共用暫存貨物也在明細列裡，會被一起刪掉
+  const ids = canvasItems(currentSpec())
     .filter(item => String(item.mawb || '').trim() === key)
     .map(item => item.id);
   if (!ids.length) return;
@@ -1572,6 +1731,7 @@ function lineSortValue(item) {
       return worst ? worst.amount : -1;
     }
     case 'state': return lineStateRank(item);
+    case 'upside': return item.noUpsideDown ? 1 : 0;
     default: return Number(item.id) || 0;
   }
 }
@@ -1617,8 +1777,8 @@ function renderItemLines() {
   if (box.classList && typeof box.classList.toggle === 'function') {
     box.classList.toggle('is-multi-uld', allUnits.length > 1);
   }
-  // 只列「目前這塊 ULD」的貨物（其他塊的貨物在各自的分頁）
-  const items = loadsimActiveItems();
+  // 列「目前這塊 ULD」的貨物＋所有 ULD 共用的暫存貨物（其他塊板上的貨物仍留在各自分頁）
+  const items = canvasItems(currentSpec());
   if (!items.length) {
     box.innerHTML = '<div class="loadsim-line-empty">新增貨物後，這裡會列出每一件的尺寸／重量／MAWB 與狀態（點一下 → 畫布上閃爍；右端可刪除單筆尺寸或整個 MAWB）</div>';
     return;
@@ -1653,6 +1813,7 @@ function renderItemLines() {
         'loadsim-line',
         `is-${state}`,
         over.text ? 'is-overflow' : '',
+        item.noUpsideDown ? 'is-upside-protected' : '',
         isParent ? 'is-parent' : '',
         isChild ? 'is-child' : '',
         item.id === loadsimState.selectedId ? 'is-selected' : ''
@@ -1671,6 +1832,10 @@ function renderItemLines() {
         <span class="loadsim-line-kg">${fmtKg(item.weight)}</span>
         <span class="loadsim-line-over">${over.text}</span>
         <span class="loadsim-line-state">${stateText}</span>
+        <span class="loadsim-line-upside">
+          <input type="checkbox" data-action="toggle-item-upside" data-id="${item.id}"${item.noUpsideDown ? ' checked' : ''}
+            title="勾選＝這件不可以 up-side-down（雙擊只貼平轉 90°，不會側倒／前倒）" aria-label="不可以 up-side-down（#${item.id}）" />
+        </span>
         <span class="loadsim-line-actions">
           ${moveSelect(item)}
           <button type="button" class="loadsim-line-del" data-action="delete-item" title="刪除這一筆尺寸">✕</button>
@@ -1704,6 +1869,7 @@ function renderItemLines() {
       <span>${sortBtn('weight', '重量')}</span>
       <span>${sortBtn('over', '出界')}</span>
       <span>${sortBtn('state', '狀態')}</span>
+      <span class="loadsim-line-upside-head">${sortBtn('upside', 'up-side-down')}</span>
       <span></span>
     </div>
     ${rows.join('')}`;
@@ -1933,14 +2099,16 @@ function renderCanvas() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   const started = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
+  const spec = currentSpec();
   loadsimDraw({
     ctx,
     width: cssW,
     height: cssH,
-    spec: currentSpec(),
+    spec,
     unit: loadsimState.unit,
-    // 畫布只畫「目前作用中的那一塊 ULD」的貨物（其他塊的貨物資料保留，切分頁就回來）
-    items: loadsimActiveItems(),
+    // 畫布畫「目前作用中的那一塊 ULD」的貨物＋所有 ULD 共用的暫存貨物
+    // （其他塊板上的貨物資料保留，切分頁就回來）
+    items: canvasItems(spec),
     preview: loadsimGetPreview(),
     hoverId: loadsimGetHoverId(),
     selectedId: loadsimState.selectedId,
@@ -2135,12 +2303,21 @@ function applyPlanSnapshot(snapshot, label) {
 }
 
 // 「💾 存檔」：填名稱 → 存到本機 / 雲端
+// 存檔一律是「整個工作區」：1 份存檔／1 個檔案包含目前全部 1–4 塊 ULD。
+function loadsimUnitLabelText(snapshot) {
+  const codes = loadsimSnapshotUnitCodes(snapshot);
+  const items = snapshot && Array.isArray(snapshot.items) ? snapshot.items : [];
+  const heads = codes.map((code, index) => `ULD ${index + 1} ${code}`).join('、');
+  return `${heads}（共 ${codes.length} 塊 ULD、${items.length} 件貨物）`;
+}
+
 function openSavePlanModal() {
   if (typeof openModal !== 'function') {
     showToast('這個瀏覽器無法開啟存檔視窗');
     return;
   }
   const snapshot = loadsimSnapshot();
+  const unitSummary = loadsimUnitLabelText(snapshot);
   const body = document.createElement('div');
   body.className = 'loadsim-plan-form';
   body.innerHTML = `
@@ -2149,11 +2326,11 @@ function openSavePlanModal() {
       <input id="loadsim-plan-name" type="text" maxlength="${LOADSIM_PLAN_NAME_MAX}"
         value="${esc(loadsimPlanDefaultName(snapshot))}" placeholder="例如 11/07 CX1234 板 A" />
     </label>
-    <p class="loadsim-modal-note">存檔內容：1–4 塊 ULD（每塊的板型、板底、板型設定覆寫值）、單位、貨物尺寸・重量・擺位・旋轉、檢查選項（重量／利用率載入後重算）。</p>
+    <p class="loadsim-modal-note">存檔範圍：<strong>目前工作區的全部 ULD（1 個檔案存全部 1–4 塊）</strong> —— ${esc(unitSummary)}；每塊的板型、板底、板型設定覆寫值、貨物尺寸・重量・擺位・旋轉，加上單位與檢查選項（重量／利用率載入後重算）都一併存進同一份存檔。</p>
     <p class="loadsim-modal-note" id="loadsim-plan-cloud-note">雲端存檔：檢查登入狀態…</p>`;
 
   const modal = openModal({
-    title: '💾 儲存目前的 ULD',
+    title: '💾 儲存整份工作區（全部 ULD）',
     body,
     actions: [
       { label: '存到本機', className: 'pill btn-primary', onClick: () => savePlanLocally(modal, body) },
@@ -2200,7 +2377,8 @@ function savePlanLocally(modal, body) {
     return;
   }
   if (modal && modal.close) modal.close();
-  showToast(`已存到本機：${name}`, 'ok');
+  const unitCount = loadsimUnitList().length;
+  showToast(`已存到本機：${name}${unitCount > 1 ? `（${unitCount} 塊 ULD 同一份）` : ''}`, 'ok');
 }
 
 async function savePlanToCloud(modal, body) {
@@ -2218,7 +2396,8 @@ async function savePlanToCloud(modal, body) {
   try {
     await loadsimCloudSave({ name, snapshot, summary: loadsimPlanSummary(snapshot) });
     if (modal && modal.close) modal.close();
-    showToast(`已存到雲端：${name}`, 'ok');
+    const unitCount = loadsimUnitList().length;
+    showToast(`已存到雲端：${name}${unitCount > 1 ? `（${unitCount} 塊 ULD 同一份）` : ''}`, 'ok');
   } catch (err) {
     showToast(`雲端存檔失敗：${err.message}`);
   }
@@ -2284,7 +2463,7 @@ function openPlanListModal() {
   body.className = 'loadsim-plan-manager';
   body.innerHTML = `
     <div class="loadsim-plan-tools">
-      <button type="button" class="pill" data-plan-act="export"><i class="fa-solid fa-download"></i> 匯出目前這塊板</button>
+      <button type="button" class="pill" data-plan-act="export"><i class="fa-solid fa-download"></i> 匯出全部 ULD（1 個 JSON 檔）</button>
       <button type="button" class="pill" data-plan-act="import"><i class="fa-solid fa-upload"></i> 匯入 JSON</button>
       <input type="file" id="loadsim-plan-file" accept="application/json,.json" hidden />
     </div>
@@ -2411,9 +2590,10 @@ async function deletePlan(scope, id, body) {
   }
 }
 
-// 匯出目前這塊板 → 下載 JSON（可備份、可傳給同事）
+// 匯出整個工作區（全部 1–4 塊 ULD 存成同 1 個 JSON 檔）→ 下載（可備份、可傳給同事）
 function exportCurrentPlan() {
   const snapshot = loadsimSnapshot();
+  const unitCount = loadsimSnapshotUnitCodes(snapshot).length;
   const file = loadsimBuildExportFile(loadsimPlanDefaultName(snapshot), snapshot);
   try {
     const blob = new Blob([JSON.stringify(file.payload, null, 2)], { type: 'application/json' });
@@ -2425,7 +2605,7 @@ function exportCurrentPlan() {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
-    showToast(`已匯出 ${file.fileName}`, 'ok');
+    showToast(`已匯出 ${file.fileName}（${unitCount} 塊 ULD 在同 1 個檔）`, 'ok');
   } catch (err) {
     showToast(`匯出失敗：${err.message}`);
   }

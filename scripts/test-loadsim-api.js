@@ -158,6 +158,8 @@ const SNAPSHOT = {
       `${created.body.data.item_count}/${created.body.data.board_count}/${created.body.data.total_kg}`);
     check('板型 / 板底寫入欄位',
       created.body.data.uld_code === 'Q7-00' && created.body.data.plate_type === 'thin');
+    check('單 ULD 存檔的 unit_count = 1',
+      Number(created.body.data.unit_count) === 1, String(created.body.data.unit_count));
     check('單筆回傳帶 snapshot（3 件）',
       !!created.body.data.snapshot && created.body.data.snapshot.items.length === 3);
     check('created_by 記錄操作者', created.body.data.created_by === 'admin', String(created.body.data.created_by));
@@ -199,6 +201,46 @@ const SNAPSHOT = {
       updated.status === 200 && updated.body.data.item_count === 4 && updated.body.data.board_count === 3 &&
       Number(updated.body.data.total_kg) === 1700 && Number(updated.body.data.utilization_pct) === 59.4,
       `${updated.body.data.item_count}/${updated.body.data.board_count}/${updated.body.data.total_kg}/${updated.body.data.utilization_pct}`);
+    // ---- 1 份存檔＝整個工作區（1 次 POST 就把全部 1–4 塊 ULD 存成同一份）----
+    const multiSnapshot = {
+      app: 'agl-loadsim',
+      version: 2,
+      savedAt: '2026-12-08T02:00:00.000Z',
+      unit: 'cm',
+      uldCode: 'A1',
+      plateType: 'thick',
+      units: [
+        { id: 1, uldCode: 'Q7-00', plateType: 'thin', specOverrides: {} },
+        { id: 2, uldCode: 'A1', plateType: 'thick', specOverrides: {} },
+        { id: 3, uldCode: 'Q3-00', plateType: 'thin', specOverrides: {} }
+      ],
+      activeUnitId: 2,
+      items: [
+        Object.assign({}, SNAPSHOT.items[0], { id: 1, unitId: 1 }),
+        Object.assign({}, SNAPSHOT.items[1], { id: 2, unitId: 2 }),
+        Object.assign({}, SNAPSHOT.items[2], { id: 3, unitId: 3 })
+      ],
+      specOverrides: {},
+      seq: 4
+    };
+    const multiCreated = await req('POST', '/api/loadsim/plans', { name: '三塊板', snapshot: multiSnapshot });
+    const multiId = multiCreated.body && multiCreated.body.data ? multiCreated.body.data.id : null;
+    check('POST 多 ULD 存檔 → 1 筆紀錄（不是每塊各一筆）',
+      multiCreated.status === 201 && !!multiId &&
+      Number(multiCreated.body.data.unit_count) === 3 &&
+      multiCreated.body.data.uld_code === 'Q7-00 ×3' &&
+      multiCreated.body.data.snapshot.units.length === 3,
+      multiCreated.status === 201 ? `${multiCreated.body.data.unit_count} 板 / ${multiCreated.body.data.uld_code}` : String(multiCreated.status));
+    const multiOne = await req('GET', `/api/loadsim/plans/${multiId}`);
+    check('多 ULD存檔的 snapshot 完整保留 3 塊 ULD 與作用中的 ULD',
+      multiOne.status === 200 && multiOne.body.data.snapshot.units.length === 3 &&
+      multiOne.body.data.snapshot.activeUnitId === 2 &&
+      multiOne.body.data.snapshot.items.length === 3,
+      multiOne.status === 200 ? `${multiOne.body.data.snapshot.units.length} units` : String(multiOne.status));
+    const multiListRow = (await req('GET', '/api/loadsim/plans')).body.data.find(row => row.id === multiId) || {};
+    check('清單也帶 unit_count（顯示「3 板」）', Number(multiListRow.unit_count) === 3, String(multiListRow.unit_count));
+    check('刪除多 ULD 存檔（不影響後續計數）', (await req('DELETE', `/api/loadsim/plans/${multiId}`)).status === 200);
+
     // ---- 壞貨物（尺寸 0）會被略過，不讓整份存檔失敗 ----
     const withBad = Object.assign({}, SNAPSHOT, {
       items: SNAPSHOT.items.concat([

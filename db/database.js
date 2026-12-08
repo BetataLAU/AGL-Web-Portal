@@ -417,6 +417,7 @@ db.serialize(() => {
       name TEXT NOT NULL,
       uld_code TEXT,
       plate_type TEXT,
+      unit_count INTEGER DEFAULT 1,
       item_count INTEGER DEFAULT 0,
       board_count INTEGER DEFAULT 0,
       total_kg REAL DEFAULT 0,
@@ -615,6 +616,27 @@ db.serialize(() => {
           pending -= 1;
           if (pending === 0) resolve();
         });
+      });
+    });
+  }));
+
+  // loadsim_plans 表相容性：補上「ULD 塊數」（2026-12-09，1 份存檔＝整個工作區 1–4 塊）
+  // 既有 DB 用 ALTER TABLE 補，新 DB 由上面 CREATE TABLE 就有
+  initTasks.push(new Promise((resolve) => {
+    db.all('PRAGMA table_info(loadsim_plans)', [], (err, planCols) => {
+      if (err) {
+        console.error('PRAGMA table_info(loadsim_plans) failed:', err.message);
+        return resolve();
+      }
+      const columns = (planCols || []).map(c => c.name);
+      if (columns.includes('unit_count')) return resolve();
+      db.run('ALTER TABLE loadsim_plans ADD COLUMN unit_count INTEGER DEFAULT 1', (alterErr) => {
+        if (alterErr) {
+          console.error('Failed to add unit_count column to loadsim_plans:', alterErr.message);
+        } else {
+          console.log('Added unit_count column to loadsim_plans');
+        }
+        resolve();
       });
     });
   }));

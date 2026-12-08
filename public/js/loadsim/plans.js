@@ -32,10 +32,25 @@ export function loadsimNormalizePlanName(value) {
   return name.slice(0, LOADSIM_PLAN_NAME_MAX);
 }
 
+// 這份存檔包含哪幾塊 ULD（一律回傳長度 ≥1 的板型代碼陣列）
+// 舊存檔（version 1 / 沒有 units）只有頂層 uldCode → 當成第 1 塊。
+export function loadsimSnapshotUnitCodes(snapshot) {
+  const safe = snapshot && typeof snapshot === 'object' ? snapshot : {};
+  const units = Array.isArray(safe.units) ? safe.units.slice(0, 4) : [];
+  const codes = units
+    .map(unit => String((unit && unit.uldCode) || '').trim())
+    .filter(Boolean);
+  if (codes.length) return codes;
+  const code = String(safe.uldCode || '').trim();
+  return [code || 'ULD'];
+}
+
 // 預設名稱：「Q7-00 2026-11-07 15:30」
+// 多 ULD（1 份存檔＝整個工作區）：「Q7-00+Q9-01 2026-11-07 15:30」
 export function loadsimPlanDefaultName(snapshot) {
   const safe = snapshot && typeof snapshot === 'object' ? snapshot : {};
-  const code = String(safe.uldCode || 'ULD');
+  const codes = loadsimSnapshotUnitCodes(safe);
+  const code = codes.join('+');
   const savedAt = safe.savedAt && !Number.isNaN(Date.parse(safe.savedAt)) ? new Date(safe.savedAt) : new Date();
   return loadsimNormalizePlanName(`${code} ${loadsimFormatPlanTime(savedAt.toISOString())}`);
 }
@@ -113,7 +128,8 @@ export function loadsimPlanSummary(snapshot) {
 export function loadsimPlanMetaText(plan) {
   if (!plan) return '';
   const code = plan.uldCode || plan.uld_code || '';
-  const unitCount = Number(plan.unitCount != null ? plan.unitCount : plan.unit_count) || 0;
+  const unitCount = Number(plan.unitCount != null ? plan.unitCount : plan.unit_count) ||
+    (Array.isArray(plan.unitCodes) ? plan.unitCodes.length : 0);
   const boardCount = Number(plan.boardCount != null ? plan.boardCount : plan.board_count) || 0;
   const totalKg = Number(plan.totalKg != null ? plan.totalKg : plan.total_kg) || 0;
   const util = Number(plan.utilizationPct != null ? plan.utilizationPct : plan.utilization_pct) || 0;
@@ -268,6 +284,7 @@ function mapCloudRow(row) {
     uldCode: row.uld_code || '',
     plateType: row.plate_type === 'thick' ? 'thick' : 'thin',
     itemCount: Number(row.item_count) || 0,
+    unitCount: Number(row.unit_count) || 0,
     boardCount: Number(row.board_count) || 0,
     totalKg: Number(row.total_kg) || 0,
     grossKg: Number(row.gross_kg) || 0,
@@ -331,7 +348,8 @@ export async function loadsimCloudDelete(id) {
 export function loadsimBuildExportFile(name, snapshot) {
   const safe = snapshot && typeof snapshot === 'object' ? snapshot : {};
   const planName = loadsimNormalizePlanName(name) || loadsimPlanDefaultName(safe);
-  const code = String(safe.uldCode || 'ULD');
+  // 1 份 JSON 檔＝整個工作區（1–4 塊 ULD）；檔名帶上每一塊的板型代碼
+  const code = loadsimSnapshotUnitCodes(safe).join('-');
   const stamp = loadsimFormatPlanTime(safe.savedAt || new Date().toISOString())
     .replace(/[^0-9]/g, '').slice(0, 12);
   const raw = `loadsim-${code}-${stamp || 'save'}`.replace(/[^\w.-]+/g, '-');

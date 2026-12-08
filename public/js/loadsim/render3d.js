@@ -510,7 +510,8 @@ function drawStage(ctx, view, spec, colors, lod) {
     ctx.fillStyle = rgba(colors.muted, 0.85);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`${stage.label}（拖出板外暫放）`, mid.x, mid.y);
+    // 暫存區由所有 ULD 共用 → 貨物放這裡，切到任何一塊 ULD 都看得到、也拖得到
+    ctx.fillText(`${stage.label}（所有 ULD 共用）`, mid.x, mid.y);
     ctx.restore();
   });
 }

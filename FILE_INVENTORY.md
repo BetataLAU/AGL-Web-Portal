@@ -2,7 +2,7 @@
 
 > ⚠️ 本檔案由 `scripts/sync-project-state.js` 自動產生，**請勿手動編輯**。
 > 更新方式：執行 `npm run sync`。
-> 最後更新：2026/12/8 下午7:24:01
+> 最後更新：2026/12/9 上午1:28:48
 
 ## 🔄 Git 變更狀態
 
@@ -12,30 +12,22 @@ M FILE_INVENTORY.md
 M PROJECT_MAP.md
 M WORKSPACE_STATE.md
 M db/database.js
-M db/db-dump.sql
-M package.json
-M public/css/loadsim.css
 M public/index.html
-M public/js/auth.js
 M public/js/loadsim.js
 M public/js/loadsim/drag.js
+M public/js/loadsim/geometry.js
 M public/js/loadsim/plans.js
-M public/js/loadsim/settle.js
+M public/js/loadsim/render.js
+M public/js/loadsim/render3d.js
 M public/js/loadsim/state.js
 M public/js/loadsim/weight.js
-M public/login.html
-M public/users.html
-M routes/auth/auth-router.js
-M routes/auth/helpers.js
-M routes/auth/users-router.js
+M routes/loadsim.js
 M scripts/test-loadsim-api.js
 M scripts/test-loadsim-frontend.js
 M scripts/test-loadsim-plans.js
-?? scripts/test-password-reset.js
-?? scripts/test-users-email-nav.js
 ```
 
-## 📁 檔案清單（共 308 個檔案）
+## 📁 檔案清單（共 302 個檔案）
 
 ### (根目錄)
 
@@ -43,25 +35,16 @@ M scripts/test-loadsim-plans.js
 - `.dockerignore`（223 B）
 - `.gitattributes`（316 B）
 - `.gitignore`（1.2 KB）
-- `CLAUDE.md`（156.7 KB）
+- `CLAUDE.md`（160.7 KB）
 - `Dockerfile`（1.3 KB）
-- `PROJECT_MAP.md`（54.3 KB）
+- `PROJECT_MAP.md`（55.4 KB）
 - `README.md`（27.8 KB）
-- `WORKSPACE_STATE.md`（190.4 KB）
+- `WORKSPACE_STATE.md`（195.4 KB）
 - `database.db-shm`（32.0 KB）
-- `database.db-wal`（4031.5 KB）
+- `database.db-wal`（865.1 KB）
 - `hkia_cdp_testing_site_prd.md`（17.6 KB）
 - `package.json`（2.5 KB）
 - `server.js`（9.0 KB）
-
-### data
-
-- `data/test-loadsim-1796726528996.db-shm`（32.0 KB）
-- `data/test-loadsim-1796726528996.db-wal`（233.4 KB）
-- `data/test-loadsim-1796728566832.db-shm`（32.0 KB）
-- `data/test-loadsim-1796728566832.db-wal`（233.4 KB）
-- `data/test-loadsim-multi.db-shm`（32.0 KB）
-- `data/test-loadsim-multi.db-wal`（120.7 KB）
 
 ### data/templates
 
@@ -136,8 +119,8 @@ M scripts/test-loadsim-plans.js
 
 ### db
 
-- `db/database.js`（24.8 KB）
-- `db/db-dump.sql`（271.3 KB）
+- `db/database.js`（25.8 KB）
+- `db/db-dump.sql`（272.5 KB）
 
 ### docs
 
@@ -155,7 +138,7 @@ M scripts/test-loadsim-plans.js
 
 ### public
 
-- `public/index.html`（40.5 KB）
+- `public/index.html`（40.6 KB）
 - `public/login.html`（22.0 KB）
 - `public/sli-eli-layout.html`（8.9 KB）
 - `public/users.html`（49.2 KB）
@@ -192,7 +175,7 @@ M scripts/test-loadsim-plans.js
 - `public/js/dbviewer.js`（42.7 KB）
 - `public/js/hkia-cdp.js`（35.4 KB）
 - `public/js/loading-plan.js`（955 B）
-- `public/js/loadsim.js`（100.1 KB）
+- `public/js/loadsim.js`（103.5 KB）
 - `public/js/main.js`（14.8 KB）
 - `public/js/orders.js`（418 B）
 - `public/js/skills.js`（1.0 KB）
@@ -245,16 +228,16 @@ M scripts/test-loadsim-plans.js
 
 - `public/js/loadsim/autoplace.js`（2.9 KB）
 - `public/js/loadsim/colors.js`（2.0 KB）
-- `public/js/loadsim/drag.js`（32.9 KB）
-- `public/js/loadsim/geometry.js`（29.2 KB）
-- `public/js/loadsim/plans.js`（14.1 KB）
+- `public/js/loadsim/drag.js`（33.5 KB）
+- `public/js/loadsim/geometry.js`（31.2 KB）
+- `public/js/loadsim/plans.js`（15.0 KB）
 - `public/js/loadsim/render.js`（33.4 KB）
-- `public/js/loadsim/render3d.js`（48.5 KB）
+- `public/js/loadsim/render3d.js`（48.7 KB）
 - `public/js/loadsim/settle.js`（3.1 KB）
-- `public/js/loadsim/state.js`（26.0 KB）
+- `public/js/loadsim/state.js`（28.0 KB）
 - `public/js/loadsim/uld-specs.js`（27.3 KB）
 - `public/js/loadsim/units.js`（2.9 KB）
-- `public/js/loadsim/weight.js`（3.9 KB）
+- `public/js/loadsim/weight.js`（4.3 KB）
 
 ### public/js/orders
 
@@ -306,7 +289,7 @@ M scripts/test-loadsim-plans.js
 
 - `routes/contours.js`（3.4 KB）
 - `routes/dbviewer.js`（11.4 KB）
-- `routes/loadsim.js`（10.8 KB）
+- `routes/loadsim.js`（11.6 KB）
 - `routes/skills.js`（377 B）
 - `routes/uld-weight.js`（71.9 KB）
 - `routes/xls-booking-helpers.js`（5.6 KB）
@@ -381,10 +364,10 @@ M scripts/test-loadsim-plans.js
 - `scripts/test-loading-plan-order.js`（2.7 KB）
 - `scripts/test-loading-plan-paste.js`（5.9 KB）
 - `scripts/test-loading-plan-suggest.js`（7.6 KB）
-- `scripts/test-loadsim-api.js`（12.0 KB）
-- `scripts/test-loadsim-frontend.js`（105.8 KB）
+- `scripts/test-loadsim-api.js`（14.5 KB）
+- `scripts/test-loadsim-frontend.js`（114.3 KB）
 - `scripts/test-loadsim-geometry.js`（38.7 KB）
-- `scripts/test-loadsim-plans.js`（22.6 KB）
+- `scripts/test-loadsim-plans.js`（27.3 KB）
 - `scripts/test-login-lockout.js`（3.4 KB）
 - `scripts/test-nav-hierarchy.js`（7.5 KB）
 - `scripts/test-nav-order-frontend.js`（6.8 KB）

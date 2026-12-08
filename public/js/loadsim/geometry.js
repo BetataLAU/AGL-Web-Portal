@@ -26,6 +26,29 @@ export function loadsimOrientations(dims) {
 
 export function loadsimOrientCount() { return 6; }
 
+// 「不可以 up-side-down」允許的方向：只有「正放」與「水平轉 90°」。
+// 索引 2、3（側倒）與 4、5（前倒）都會讓貨物原本的高度軸變成水平 → 一律視為倒置。
+export const LOADSIM_FLAT_ORIENTS = [0, 1];
+
+// 這個方向是否「貼平」（正放／水平轉 90°）
+export function loadsimIsFlatOrient(orient) {
+  const count = loadsimOrientCount();
+  const idx = ((Math.round(Number(orient) || 0) % count) + count) % count;
+  return LOADSIM_FLAT_ORIENTS.includes(idx);
+}
+
+// 下一個旋轉方向。flatOnly=true（此件不可以倒置）：
+//   正放 ⇄ 水平轉 90°（貼著板面順時針轉 90°）；
+//   本來是側倒／前倒 → 先轉回正放（把原高度軸轉回向上）。
+export function loadsimNextOrient(item, flatOnly) {
+  const count = loadsimOrientCount();
+  const idx = ((Math.round(Number(item && item.orient) || 0) % count) + count) % count;
+  if (!flatOnly) return (idx + 1) % count;
+  const pos = LOADSIM_FLAT_ORIENTS.indexOf(idx);
+  if (pos < 0) return LOADSIM_FLAT_ORIENTS[0];
+  return LOADSIM_FLAT_ORIENTS[(pos + 1) % LOADSIM_FLAT_ORIENTS.length];
+}
+
 // 目前方向的三軸尺寸
 export function loadsimDimsOf(item) {
   const list = loadsimOrientations(item.dims);
@@ -678,4 +701,45 @@ export function loadsimClampToStage(item, stage) {
   item.z = Math.min(Math.max(item.z, stage.z0), maxZ);
   item.y = 0;
   return item;
+}
+
+// ===== 共用暫存區（所有 ULD 共用同一組暫存位置）=====
+// 暫存區的座標（①②③）是相對「目前這塊板型」的絕對 cm；不同 ULD 的板面大小可能差很多，
+// 所以同一件暫存貨物要顯示在另一塊 ULD 時，必須依「在原本暫存區內的相對位置」換算到
+// 那一塊的暫存區，否則會落到畫面外（看起來像貨物消失）。
+// 回傳新的 { x, z }（貼地 y = 0；不改動傳入的 item）。
+export function loadsimMapStagePosition(item, fromSpec, toSpec) {
+  const d = loadsimDimsOf(item);
+  const x = Number(item.x) || 0;
+  const z = Number(item.z) || 0;
+  const toRects = loadsimStageRects(toSpec);
+  if (!toRects.length) return { x, z };
+  const fromRects = loadsimStageRects(fromSpec || toSpec);
+  const cx = x + d.x / 2;
+  const cz = z + d.z / 2;
+
+  // 來源暫存區＝中心落在哪一區；都不在（舊資料／中途改過板型）→ 取最近的
+  let index = fromRects.findIndex(rect =>
+    cx >= rect.x0 && cx <= rect.x1 && cz >= rect.z0 && cz <= rect.z1);
+  if (index < 0) {
+    let best = Infinity;
+    fromRects.forEach((rect, i) => {
+      const dx = Math.max(rect.x0 - cx, 0, cx - rect.x1);
+      const dz = Math.max(rect.z0 - cz, 0, cz - rect.z1);
+      const dist = dx * dx + dz * dz;
+      if (dist < best) { best = dist; index = i; }
+    });
+  }
+  if (index < 0) index = 0;
+  const src = fromRects[index] || toRects[0];
+  const dst = toRects[index] || toRects[0];
+  const u = Math.max(0, Math.min(1, (cx - src.x0) / Math.max(1, src.x1 - src.x0)));
+  const v = Math.max(0, Math.min(1, (cz - src.z0) / Math.max(1, src.z1 - src.z0)));
+  const nextX = dst.x0 + u * (dst.x1 - dst.x0) - d.x / 2;
+  const nextZ = dst.z0 + v * (dst.z1 - dst.z0) - d.z / 2;
+  // 夾在目標暫存區內（貨物比暫存區大時置中），貨物一定看得到、也拖得動
+  return {
+    x: Math.min(Math.max(nextX, dst.x0), Math.max(dst.x0, dst.x1 - d.x)),
+    z: Math.min(Math.max(nextZ, dst.z0), Math.max(dst.z0, dst.z1 - d.z))
+  };
 }

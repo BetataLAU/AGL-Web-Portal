@@ -5,7 +5,7 @@
 //   - loadsimState.items        = 全部貨物（每件用 unitId 記「在哪一塊 ULD」；待裝＝null）
 // 為了不讓既有模組全部改寫，uldCode / plateType / specOverrides 用 getter/setter
 // 直接指向「目前作用中的 ULD」——原本的程式碼（含測試）讀寫這三個欄位都不用改。
-import { loadsimDimsOf, loadsimOrientCount } from './geometry.js';
+import { loadsimDimsOf, loadsimOrientCount, loadsimIsFlatOrient, loadsimNextOrient } from './geometry.js';
 
 export const LOADSIM_STORAGE_KEY = 'loadsim-state-v1';
 // 一個工作區最多同時處理 4 塊 ULD
@@ -49,6 +49,9 @@ function createDefaultState() {
     itemMaxKg: 1000,
     // 「單件重量上限」是否啟用（取消勾選＝不檢查單件重量）
     itemMaxEnabled: true,
+    // 「不可以 up-side-down」全域開關（2026-12-09 起預設「開」＝貨物預設不可以倒置）；
+    // 勾選＝所有貨物只能貼平旋轉（逐件的 item.noUpsideDown 會一起被設定，新增貨物也沿用這個值）
+    noUpsideDown: true,
     seq: 1
   };
 }
@@ -169,6 +172,11 @@ export function loadsimUndo() {
 // 頂層保留 udlCode / plateType / specOverrides / items → 舊版前端與雲端 API 仍讀得到。
 export const LOADSIM_SNAPSHOT_VERSION = 2;
 
+// 預設值版本（不是快照格式版本）：2 = 「不可以 up-side-down」預設開啟。
+// 舊快照（沒有這個欄位）就算當時存著舊預設 false，讀取時也一律改用新的預設（true），
+// 否則使用者明明沒改過設定，重新開頁卻看到「預設沒有勾」，會以為設定沒生效。
+export const LOADSIM_DEFAULTS_VERSION = 2;
+
 export function loadsimSnapshot(extra) {
   const active = loadsimActiveUnit();
   const snapshot = {
@@ -194,6 +202,10 @@ export function loadsimSnapshot(extra) {
     supportAreaEnabled: loadsimState.supportAreaEnabled,
     itemMaxKg: loadsimState.itemMaxKg,
     itemMaxEnabled: loadsimState.itemMaxEnabled,
+    // 全域「不可以 up-side-down」＋每件貨物的 flag 都存（載入後行為完全一致）
+    noUpsideDown: !!loadsimState.noUpsideDown,
+    // 預設值版本（舊存檔沒有 → 讀取時套用新的預設值，見 LOADSIM_DEFAULTS_VERSION）
+    defaultsVersion: LOADSIM_DEFAULTS_VERSION,
     seq: loadsimState.seq
   };
   return extra && typeof extra === 'object' ? Object.assign(snapshot, extra) : snapshot;
@@ -235,8 +247,14 @@ function sanitizeItem(raw) {
     y: Math.max(0, Number(raw.y) || 0),
     z: Number(raw.z) || 0,
     placed: !!raw.placed,
-    // 暫存＝已放到畫面上但不在板內（拖到板外的暫存區）
-    staged: !!raw.placed && !!raw.staged
+    // 暫存＝已放到畫面上但不在板內（拖到板外的暫存區）。
+    // 暫存區是「所有 ULD 共用」的：貨物在哪一塊板暫存都不影響其他 ULD 看得到它。
+    staged: !!raw.placed && !!raw.staged,
+    // 這件暫存貨物的 x / z 是以「哪一塊 ULD 的板型」量出來的座標（0 = 沿用 unitId）。
+    // 換到別的 ULD 顯示時要依板型大小換算（見 geometry.js 的 loadsimMapStagePosition）。
+    stageUnitId: Number(raw.stageUnitId) > 0 ? Number(raw.stageUnitId) : 0,
+    // 「不可以 up-side-down」逐件設定（預設 true＝這件不可倒置；沒帶這個欄位的舊資料也當 true）
+    noUpsideDown: raw.noUpsideDown !== false
   };
 }
 
@@ -270,6 +288,8 @@ export function loadsimFixItemUnits() {
   const fallback = loadsimUnitList()[0] ? loadsimUnitList()[0].id : 1;
   loadsimState.items.forEach((item) => {
     if (!ids.has(Number(item.unitId))) item.unitId = fallback;
+    // 暫存座標的基準 ULD 不見了 → 退回這件貨物的 unitId（顯示時再換算）
+    if (item.stageUnitId && !ids.has(Number(item.stageUnitId))) item.stageUnitId = 0;
   });
 }
 
@@ -317,10 +337,18 @@ export function loadsimRemoveUnit(id) {
     unit.id = index + 1;
   });
   loadsimState.items = loadsimState.items
-    .filter(item => (Number(item.unitId) || 1) !== target)
+    // 板上／待裝的貨物跟著那一塊一起刪；「暫存」是共用暫存區的貨物 → 保留
+    // （否則把某塊 ULD 移除時，暫存在板外、其他 ULD 還看得到的貨物會一起消失）
+    .filter(item => (Number(item.unitId) || 1) !== target || (item.placed && item.staged))
     .map(item => {
       const next = remap.get(Number(item.unitId) || 1);
       if (next) item.unitId = next;
+      if (!next && (Number(item.unitId) || 1) === target) {
+        // 原本屬於被移除那一塊的暫存貨物 → 改掛到第一塊（貨物本身保留）
+        item.unitId = loadsimState.units[0] ? loadsimState.units[0].id : 1;
+      }
+      const stageNext = remap.get(Number(item.stageUnitId) || 0);
+      item.stageUnitId = stageNext || 0;
       return item;
     });
   const active = Number(loadsimState.activeUnitId);
@@ -368,6 +396,7 @@ export function loadsimAssignItemUnit(id, unitId) {
   item.unitId = target.id;
   item.placed = false;
   item.staged = false;
+  item.stageUnitId = 0;
   item.x = 0;
   item.y = 0;
   item.z = 0;
@@ -420,7 +449,18 @@ export function loadsimApplySnapshot(data) {
   if (typeof data.supportAreaEnabled === 'boolean') loadsimState.supportAreaEnabled = data.supportAreaEnabled;
   if (isFinite(Number(data.itemMaxKg)) && Number(data.itemMaxKg) > 0) loadsimState.itemMaxKg = Number(data.itemMaxKg);
   if (typeof data.itemMaxEnabled === 'boolean') loadsimState.itemMaxEnabled = data.itemMaxEnabled;
+  // 「不可以 up-side-down」：預設開啟（2026-12-09 起）。
+  // 舊快照（沒有 defaultsVersion 或 < 2）不管存著什麼，一律套用新的預設 true；
+  // 新快照就照存檔（使用者自己取消過就保持取消）。
+  const defaultsVersion = Number(data.defaultsVersion) || 1;
+  const legacyDefaults = defaultsVersion < LOADSIM_DEFAULTS_VERSION;
+  loadsimState.noUpsideDown = legacyDefaults ? true : data.noUpsideDown !== false;
   if (isFinite(Number(data.seq)) && Number(data.seq) > 0) loadsimState.seq = Math.floor(Number(data.seq));
+
+  // 逐件 flag：舊版存檔（或沒有這個欄位）→ 一律跟隨全域值；
+  // 有這個欄位的存檔就照存檔（允許個別貨物與全域不同）
+  const hasPerItemFlag = !legacyDefaults && Array.isArray(data.items) &&
+    data.items.some(raw => raw && typeof raw.noUpsideDown === 'boolean');
 
   if (Array.isArray(data.items)) {
     loadsimState.items = data.items
@@ -430,6 +470,7 @@ export function loadsimApplySnapshot(data) {
         // ULD id 可能被重新編號（非連續／超過 4 塊）→ 貨物的 unitId 跟著換
         const next = unitRemap.get(Number(item.unitId));
         if (next) item.unitId = next;
+        if (!hasPerItemFlag) item.noUpsideDown = !!loadsimState.noUpsideDown;
         return item;
       });
   }
@@ -490,7 +531,10 @@ function pushNewItem({ dims, weight, name, color, mawb }) {
     orient: 0,
     x: 0, y: 0, z: 0,
     placed: false,
-    staged: false
+    staged: false,
+    stageUnitId: 0,
+    // 「不可以 up-side-down」：新增貨物先記住當下的全域設定，之後可在明細表逐件改
+    noUpsideDown: !!loadsimState.noUpsideDown
   };
   loadsimState.items.push(item);
   return item;
@@ -588,6 +632,8 @@ export function loadsimPlaceItem(id, pos, staged = false) {
   item.unitId = Number(loadsimActiveUnit().id);
   item.placed = true;
   item.staged = !!staged;
+  // 暫存的座標以「目前這塊 ULD 的板型」為準
+  item.stageUnitId = staged ? Number(loadsimActiveUnit().id) : 0;
   item.x = Number(pos.x) || 0;
   item.y = Math.max(0, Number(pos.y) || 0);
   item.z = Number(pos.z) || 0;
@@ -598,13 +644,21 @@ export function loadsimPlaceItem(id, pos, staged = false) {
 }
 
 // 移動已放置的貨物（拖曳結束時呼叫）
-// staged = true 表示放到板外的「暫存區」（不算在板上）
+// staged = true 表示放到板外的「暫存區」（不算在板上）。
+// 暫存區是所有 ULD 共用的 → 放上任何一塊板就歸屬那一塊（unitId 換成目前作用中的 ULD）。
 export function loadsimMoveItem(id, pos, staged = false) {
   const item = loadsimGetItem(id);
   if (!item) return null;
   loadsimPushHistory();
   item.placed = true;
   item.staged = !!staged;
+  if (item.staged) {
+    // 暫存座標以「目前這塊 ULD 的板型」為準（切到別的 ULD 再換算）
+    item.stageUnitId = Number(loadsimActiveUnit().id);
+  } else {
+    item.unitId = Number(loadsimActiveUnit().id);
+    item.stageUnitId = 0;
+  }
   item.x = Number(pos.x) || 0;
   item.y = Math.max(0, Number(pos.y) || 0);
   item.z = Number(pos.z) || 0;
@@ -620,6 +674,7 @@ export function loadsimUnplaceItem(id) {
   loadsimPushHistory();
   item.placed = false;
   item.staged = false;
+  item.stageUnitId = 0;
   item.x = 0; item.y = 0; item.z = 0;
   if (loadsimState.selectedId === item.id) loadsimState.selectedId = null;
   loadsimSave();
@@ -655,10 +710,56 @@ export function loadsimRotateItem(id, step = 1) {
   const item = loadsimGetItem(id);
   if (!item) return 0;
   loadsimPushHistory();
-  item.orient = (item.orient + step + loadsimOrientCount()) % loadsimOrientCount();
+  // 「不可以 up-side-down」的貨物：只在正放 ⇄ 水平轉 90° 之間轉（見 geometry.loadsimNextOrient）
+  if (item.noUpsideDown) item.orient = loadsimNextOrient(item, true);
+  else item.orient = (item.orient + step + loadsimOrientCount()) % loadsimOrientCount();
   loadsimSave();
   loadsimEmit();
   return item.orient;
+}
+
+// ===== 「不可以 up-side-down」=====
+// 全域開關：勾選＝所有貨物只能貼平旋轉（逐件 flag 一起設定）；取消＝回到舊行為（6 方向）
+// 回傳「目前仍是側倒／前倒」的貨物 id（呼叫端負責把它們轉回正放，因為那需要板型與重疊判定）
+// options.silent = true → 不立即存檔／重畫（呼叫端自己收尾，避免中間狀態閃一下）
+export function loadsimSetNoUpsideDown(value, options = {}) {
+  const next = !!value;
+  loadsimState.noUpsideDown = next;
+  loadsimState.items.forEach((item) => { item.noUpsideDown = next; });
+  if (!options.silent) {
+    loadsimSave();
+    loadsimEmit();
+  }
+  if (!next) return [];
+  return loadsimState.items
+    .filter(item => !loadsimIsFlatOrient(item.orient))
+    .map(item => Number(item.id));
+}
+
+// 逐件設定（明細表的 checkbox）；回傳這件是否還需要「轉回正放」
+export function loadsimSetItemNoUpsideDown(id, value, options = {}) {
+  const item = loadsimGetItem(id);
+  if (!item) return null;
+  item.noUpsideDown = !!value;
+  if (!options.silent) {
+    loadsimSave();
+    loadsimEmit();
+  }
+  return { item, needsSnap: !!value && !loadsimIsFlatOrient(item.orient) };
+}
+
+// 把一件貨物轉回正放（貼平、原高度軸向上）；pos 可一併改位置（自動找位時用）
+// 只改資料，存檔／重畫由呼叫端負責（要與尋找位置綁在同一次操作）
+export function loadsimSnapItemUpright(id, pos) {
+  const item = loadsimGetItem(id);
+  if (!item) return null;
+  item.orient = 0;
+  if (pos) {
+    if (isFinite(Number(pos.x))) item.x = Number(pos.x);
+    if (isFinite(Number(pos.y))) item.y = Math.max(0, Number(pos.y));
+    if (isFinite(Number(pos.z))) item.z = Number(pos.z);
+  }
+  return item;
 }
 
 export function loadsimSelect(id) {
@@ -685,8 +786,14 @@ export function loadsimBoardItems() {
   return loadsimActiveItems().filter(item => item.placed && !item.staged);
 }
 
+// 暫存區是所有 ULD 共用的 → 「暫存貨物」不分 ULD，全部回傳
 export function loadsimStagedItems() {
-  return loadsimActiveItems().filter(item => item.placed && item.staged);
+  return loadsimStagedItemsAll();
+}
+
+// 全部暫存貨物（任何一塊 ULD 的暫存區都算同一區）
+export function loadsimStagedItemsAll() {
+  return loadsimState.items.filter(item => item.placed && item.staged);
 }
 
 export function loadsimPendingItems() {

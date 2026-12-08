@@ -8,13 +8,18 @@ export function loadsimSummarize(state, spec, unitId) {
   const activeId = Number.isFinite(Number(unitId))
     ? Number(unitId)
     : (Number.isFinite(Number(state && state.activeUnitId)) ? Number(state.activeUnitId) : null);
-  const items = activeId != null
+  const own = activeId != null
     ? (state.items || []).filter(item => !item.unitId || Number(item.unitId) === activeId)
     : (state.items || []);
+  // 暫存區是所有 ULD 共用的 → 每一塊 ULD 的摘要都要看到同一批暫存貨物
+  // （貨物在別的 ULD 的暫存區也是一樣，畫布／明細列都看得到、也拖得到）
+  const sharedStaged = (state.items || []).filter(item =>
+    item.placed && item.staged && !own.includes(item));
+  const items = own.concat(sharedStaged);
   // 已裝＝在板上（不含暫存）；暫存＝拖出板外暫放；待裝＝還沒放上畫面的
-  const onBoard = items.filter(item => item.placed && !item.staged);
+  const onBoard = own.filter(item => item.placed && !item.staged);
   const staged = items.filter(item => item.placed && item.staged);
-  const pending = items.filter(item => !item.placed);
+  const pending = own.filter(item => !item.placed);
 
   const cargoKg = onBoard.reduce((sum, item) => sum + (Number(item.weight) || 0), 0);
   const pendingKg = pending.reduce((sum, item) => sum + (Number(item.weight) || 0), 0);

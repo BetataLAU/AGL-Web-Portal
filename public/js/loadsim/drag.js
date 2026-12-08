@@ -15,7 +15,7 @@
 import {
   loadsimDimsOf, loadsimExtents, loadsimEvaluatePlacement, loadsimPlacementReason, loadsimSupportHeight,
   loadsimSupportMinRatio, loadsimSupportRatio, loadsimStageAt, loadsimClampToStage, loadsimClampToMoveArea,
-  loadsimStageMaxExtent, LOADSIM_EPS
+  loadsimStageMaxExtent, loadsimNextOrient, LOADSIM_EPS
 } from './geometry.js';
 import {
   loadsimState, loadsimGetItem, loadsimPlaceItem, loadsimMoveItem, loadsimSelect,
@@ -36,6 +36,9 @@ let deps = {
   render: () => {},
   notify: () => {},
   getSpec: () => null,
+  // 畫面上實際顯示的貨物（共用暫存貨物在別塊 ULD 會換算座標）
+  // 拖曳起點一定要用這個，否則一按下去貨物會跳到原本暫存的那一塊的位置
+  itemForCanvas: item => item,
   // 點一下（沒有拖動）畫布上的貨物 → 由 loadsim.js 載入 ① 表單修改
   onItemClick: () => {}
 };
@@ -241,7 +244,10 @@ function handlePointerDown(ev) {
     return;
   }
 
-  const item = loadsimGetItem(hit.itemId);
+  const stored = loadsimGetItem(hit.itemId);
+  if (!stored) return;
+  // 共用暫存貨物：畫面上看到的位置可能是換算到這一塊 ULD 的暫存區 → 以畫面位置為起點
+  const item = deps.itemForCanvas ? deps.itemForCanvas(stored) : stored;
   if (!item) return;
   const dims = loadsimDimsOf(item);
 
@@ -709,12 +715,16 @@ export function rotateItemSafely(itemId) {
   const spec = deps.getSpec();
   if (!spec) return;
 
-  if (!item.placed) {
+  // 「不可以 up-side-down」：只會在「正放 ⇄ 水平轉 90°」之間轉（側倒／前倒先轉回正放）
+  const flatOnly = !!item.noUpsideDown;
+
+  // 還沒上板／暫存在板外的貨物不做輪廓／支撐判定（暫存的貨物本來就不在板上）
+  if (!item.placed || item.staged) {
     loadsimRotateItem(itemId);
     return;
   }
 
-  const candidate = { ...item, dims: { ...item.dims }, orient: (item.orient + 1) % 6 };
+  const candidate = { ...item, dims: { ...item.dims }, orient: loadsimNextOrient(item, flatOnly) };
   const others = loadsimBoardItems().filter(other => other.id !== item.id);
   const report = loadsimEvaluatePlacement(candidate, spec, others, {
     allowOverhang: loadsimState.allowOverhang,
@@ -723,7 +733,9 @@ export function rotateItemSafely(itemId) {
     supportAreaEnabled: loadsimState.supportAreaEnabled
   });
   if (!report.ok) {
-    deps.notify('這個方向放不下（會重疊或懸空），維持原方向');
+    deps.notify(flatOnly
+      ? '這個方向放不下（會重疊或懸空）；這件不可以 up-side-down，只能貼平轉 90°，維持原方向'
+      : '這個方向放不下（會重疊或懸空），維持原方向');
     return;
   }
   loadsimRotateItem(itemId);

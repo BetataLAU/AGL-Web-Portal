@@ -119,7 +119,7 @@ function getEl(id, tag = 'div') {
   'loadsim-require-support', 'loadsim-support-min', 'loadsim-item-max', 'loadsim-btn-reset-view', 'loadsim-hint',
   'loadsim-support-area-enabled', 'loadsim-item-max-enabled', 'loadsim-btn-cancel-edit', 'loadsim-edit-hint',
   'loadsim-btn-plan-save', 'loadsim-btn-plan-open',
-  'loadsim-ulds-list', 'loadsim-uld-add'
+  'loadsim-ulds-list', 'loadsim-uld-add', 'loadsim-no-upside-down'
 ].forEach(id => getEl(id));
 
 getEl('loadsim-uld-select', 'input');
@@ -260,6 +260,26 @@ function clickRemoveUld(id) {
   btn.closest = sel => (sel === '[data-action="remove-uld"]' ? btn : (sel === '[data-uld-id]' ? tab : null));
   const target = { closest: sel => (sel === '[data-action="remove-uld"]' ? btn : null) };
   getEl('loadsim-ulds-list').fire('click', { target, stopPropagation() {} });
+}
+
+// 明細表「up-side-down」欄的 checkbox：模擬使用者勾選／取消
+function toggleLineUpside(id, checked) {
+  const input = {
+    tagName: 'INPUT',
+    type: 'checkbox',
+    checked,
+    dataset: { action: 'toggle-item-upside', id: String(id) },
+    closest: () => null
+  };
+  getEl('loadsim-item-lines').fire('change', { target: input });
+  return input;
+}
+
+// 全域「不可以 up-side-down」開關
+function toggleNoUpsideDown(checked) {
+  const box = getEl('loadsim-no-upside-down');
+  box.checked = checked;
+  box.fire('change', {});
 }
 
 (async () => {
@@ -1950,6 +1970,351 @@ function clickRemoveUld(id) {
   check('35.19 只有 1 塊 ULD 時不顯示「移到其他 ULD」（介面維持原樣）',
     state.units.length === 1 && !linesEl.classList.contains('is-multi-uld') &&
     !linesHtml().includes('move-unit'));
+
+  // ===== 36. 暫存區共用（所有 ULD 共用同一組暫存位置）=====
+  // 需求：貨物放在第 1 塊 ULD 的暫存區 → 切到其他 ULD 也看得到、也可以拖到那一塊板上。
+  stateModule.loadsimApplySnapshot({
+    app: 'agl-loadsim', version: 2, unit: 'cm', activeUnitId: 1,
+    units: [
+      { id: 1, uldCode: 'Q7-00', plateType: 'thin', specOverrides: {} },
+      { id: 2, uldCode: 'Q9-01', plateType: 'thin', specOverrides: {} }
+    ],
+    items: [], seq: 1
+  });
+  const sharedSpec1 = specModule.loadsimGetSpec('Q7-00', null);
+  const sharedSpec2 = specModule.loadsimGetSpec('Q9-01', null);
+  const sharedStage1 = geomModule.loadsimStageRect(sharedSpec1);
+  const sharedStage2 = geomModule.loadsimStageRect(sharedSpec2);
+  state.items = [{
+    id: 1, name: '共用箱', mawb: '', dims: { l: 70, w: 60, h: 50 }, weight: 12,
+    color: '#2563eb', orient: 0, placed: true, staged: true,
+    x: sharedStage1.x0 + 40, y: 0, z: sharedStage1.z0 + 30, unitId: 1, stageUnitId: 1
+  }];
+  state.activeUnitId = 1;
+  state.selectedId = null;
+  stateModule.loadsimEmit();
+
+  check('36.1 暫存貨物不分 ULD 全部列在共用清單（loadsimStagedItemsAll）',
+    stateModule.loadsimStagedItemsAll().length === 1 &&
+    stateModule.loadsimStagedItems().length === 1);
+
+  clickUldTab(2);
+  check('36.2 切到 ULD 2 → 摘要也看到同一批暫存貨物（所有 ULD 共用）',
+    state.activeUnitId === 2 && String(allSummaryHtml()).includes('暫存 <strong>1</strong>'),
+    String(allSummaryHtml()).slice(0, 120));
+  check('36.3 切到 ULD 2 → 明細列列出 ULD 1 暫存的貨物（狀態＝暫存）',
+    linesHtml().includes('data-id="1"') && linesHtml().includes('暫存') &&
+    linesHtml().includes('is-staged'));
+
+  const mappedA = geomModule.loadsimMapStagePosition(state.items[0], sharedSpec1, sharedSpec2);
+  check('36.4 暫存座標換算到 ULD 2 的暫存區內（不同板面大小也不會跑到畫面外）',
+    mappedA.x >= sharedStage2.x0 - 0.01 && mappedA.x <= sharedStage2.x1 + 0.01 &&
+    mappedA.z >= sharedStage2.z0 - 0.01 && mappedA.z <= sharedStage2.z1 + 0.01,
+    `x=${mappedA.x.toFixed(1)} z=${mappedA.z.toFixed(1)}`);
+
+  const mappedCenter = renderModule.loadsimProjectPoint({
+    x: mappedA.x + 70 / 2, y: 25, z: mappedA.z + 60 / 2
+  });
+  const mappedHit = mappedCenter ? renderModule.loadsimHitTest(mappedCenter.x, mappedCenter.y) : null;
+  check('36.5 ULD 2 的畫布上真的畫出這件暫存貨物（命中測試拿得到）',
+    !!mappedHit && mappedHit.itemId === 1,
+    mappedCenter ? `${Math.round(mappedCenter.x)},${Math.round(mappedCenter.y)}` : '無法投影');
+
+  // 直接從 ULD 2 的畫布把它拖到 ULD 2 的板面 → 變成 ULD 2 板上的貨物
+  if (mappedCenter && mappedHit && mappedHit.point) {
+    const boardPx = renderModule.loadsimProjectPoint({
+      x: sharedSpec2.floorL / 2, y: 0, z: 0
+    });
+    getEl('loadsim-canvas').fire('pointerdown', {
+      button: 0, pointerType: 'mouse', clientX: mappedCenter.x, clientY: mappedCenter.y,
+      pointerId: 61, preventDefault() {}
+    });
+    getEl('loadsim-canvas').fire('pointermove', { clientX: boardPx.x, clientY: boardPx.y, pointerId: 61 });
+    getEl('loadsim-canvas').fire('pointerup', { pointerId: 61 });
+    const claimed = state.items.find(item => item.id === 1);
+    check('36.6 共用暫存貨物可以直接拖到任何一塊 ULD 的板上（拖上去才歸屬那一塊）',
+      !!claimed && claimed.unitId === 2 && claimed.placed === true && claimed.staged === false,
+      claimed ? `unitId=${claimed.unitId} staged=${claimed.staged}` : 'no item');
+  } else {
+    check('36.6 共用暫存貨物可以直接拖到任何一塊 ULD 的板上', false, '取不到命中點');
+  }
+
+  check('36.7 上板後只算在 ULD 2（UID 1 的畫布不會再出現）',
+    stateModule.loadsimStagedItemsAll().length === 0 &&
+    stateModule.loadsimBoardItems().length === 1);
+  clickUldTab(1);
+  check('36.8 切回 ULD 1 → 這件只在 ULD 2 板上（不會重複顯示）',
+    stateModule.loadsimBoardItems().length === 0 &&
+    !linesHtml().includes('data-id="1"'));
+
+  // 移除「暫存貨物原本所屬」的那一塊時，共用暫存的貨物要保留（不能一起消失）
+  stateModule.loadsimApplySnapshot({
+    app: 'agl-loadsim', version: 2, unit: 'cm', activeUnitId: 2,
+    units: [
+      { id: 1, uldCode: 'Q7-00', plateType: 'thin', specOverrides: {} },
+      { id: 2, uldCode: 'Q9-01', plateType: 'thin', specOverrides: {} }
+    ],
+    items: [{
+      id: 5, name: '暫存保留', dims: { l: 50, w: 50, h: 40 }, weight: 8,
+      color: '#16a34a', orient: 0, placed: true, staged: true,
+      x: sharedStage1.x0 + 20, y: 0, z: sharedStage1.z0 + 20, unitId: 1, stageUnitId: 1
+    }],
+    seq: 6
+  });
+  stateModule.loadsimEmit();
+  clickRemoveUld(1);
+  const keptStaged = state.items.find(item => item.id === 5);
+  check('36.9 移除原本所屬的 ULD → 共用暫存貨物保留（改掛到剩下的 ULD）',
+    !!keptStaged && keptStaged.staged === true && state.units.length === 1 &&
+    keptStaged.unitId === state.units[0].id,
+    keptStaged ? `unitId=${keptStaged.unitId}` : 'no item');
+
+  // ===== 37. 存檔＝整個工作區（全部 1–4 塊 ULD 存成同一份／同一個檔）=====
+  // 需求：要存檔時，把當前所有的 ULD 都儲到 1 個檔案（不是只存作用中的那塊）。
+  stateModule.loadsimApplySnapshot({
+    app: 'agl-loadsim', version: 2, unit: 'cm', activeUnitId: 1,
+    units: [
+      { id: 1, uldCode: 'Q7-00', plateType: 'thin', specOverrides: {} },
+      { id: 2, uldCode: 'A1', plateType: 'thin', specOverrides: {} }
+    ],
+    items: [
+      { id: 1, name: 'A', mawb: '', dims: { l: 60, w: 50, h: 40 }, weight: 100, color: '#2563eb', orient: 0, placed: true, staged: false, x: 0, y: 0, z: 0, unitId: 1 },
+      { id: 2, name: 'B', mawb: '', dims: { l: 60, w: 50, h: 40 }, weight: 200, color: '#0ea5e9', orient: 0, placed: true, staged: false, x: 0, y: 0, z: 0, unitId: 2 }
+    ],
+    seq: 3
+  });
+  stateModule.loadsimEmit();
+  globalThis.localStorage.removeItem('loadsim-plans-v1');
+
+  globalThis.document.createElement = tag => {
+    const el = new FakeEl('created', tag);
+    el.querySelector = sel => (sel === '#loadsim-plan-name' ? planNameInput : null);
+    return el;
+  };
+  let saveCfg = null;
+  globalThis.openModal = config => {
+    saveCfg = config;
+    return { card: new FakeEl('modal-card'), close() {} };
+  };
+  planNameInput.value = '全部 ULD';
+  getEl('loadsim-btn-plan-save').fire('click', {});
+
+  check('37.1 存檔 modal 標題標明「整份工作區（全部 ULD）」',
+    !!saveCfg && String(saveCfg.title).includes('全部 ULD'), saveCfg ? saveCfg.title : 'no modal');
+  const saveNote = saveCfg && saveCfg.body ? String(saveCfg.body.innerHTML || '') : '';
+  check('37.2 存檔說明列出每一塊 ULD 與件數（Q7-00 / A1、2 塊 ULD、2 件貨物）',
+    saveNote.includes('Q7-00') && saveNote.includes('A1') &&
+    saveNote.includes('2 塊 ULD') && saveNote.includes('2 件貨物') &&
+    saveNote.includes('全部 ULD'),
+    saveNote.replace(/\s+/g, ' ').slice(0, 140));
+  const defaultNameMatch = saveNote.match(/id="loadsim-plan-name"[^>]*value="([^"]*)"/);
+  check('37.3 預設存檔名稱帶全部板型（Q7-00+A1 …）',
+    !!defaultNameMatch && defaultNameMatch[1].startsWith('Q7-00+A1'),
+    defaultNameMatch ? defaultNameMatch[1] : 'not found');
+
+  saveCfg.actions[0].onClick();
+  const workspacePlans = savedPlans();
+  check('37.4 存到本機 → 只多 1 份（不是每塊 ULD 各一份）',
+    workspacePlans.length === 1, `${workspacePlans.length} 份`);
+  check('37.5 那一份存檔內含 2 塊 ULD 與兩塊的貨物（unitId 1 / 2 都在）',
+    workspacePlans.length === 1 && workspacePlans[0].snapshot.units.length === 2 &&
+    workspacePlans[0].snapshot.units.map(unit => unit.uldCode).join(',') === 'Q7-00,A1' &&
+    workspacePlans[0].snapshot.items.length === 2 &&
+    workspacePlans[0].snapshot.items.map(item => item.unitId).join(',') === '1,2',
+    workspacePlans.length ? `${workspacePlans[0].snapshot.units.length} units / ${workspacePlans[0].snapshot.items.length} items` : 'empty');
+  check('37.6 存檔成功的提示寫明「2 塊 ULD 同一份」',
+    getEl('loadsim-toast').textContent.includes('已存到本機') &&
+    getEl('loadsim-toast').textContent.includes('2 塊 ULD 同一份'),
+    getEl('loadsim-toast').textContent);
+
+  // 還原 stub（避免影響其他測試）
+  globalThis.document.createElement = originalCreateElement;
+  globalThis.openModal = undefined;
+
+  // ===== 38. 「不可以 up-side-down」（全域選項 ＋ 明細表逐件 checkbox）=====
+  // 需求：選項在「不可懸空」上方；勾選＝雙擊只貼平順時針轉 90°（不會側倒／前倒）；
+  //       明細表右邊多一欄 “up-side-down”，先記住載入貨物時的值，之後可逐件勾／取消。
+  const fsMod = require('fs');
+  const rawIndexHtml = fsMod.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const upsOptIdx = rawIndexHtml.indexOf('id="loadsim-no-upside-down"');
+  const upsSupportIdx = rawIndexHtml.indexOf('id="loadsim-require-support"');
+  check('38.1 index.html 的「不可以 up-side-down」在「不可懸空」上方',
+    upsOptIdx > 0 && upsSupportIdx > upsOptIdx, `opt=${upsOptIdx} support=${upsSupportIdx}`);
+  check('38.2 選項預設勾選（預設不可以 up-side-down）',
+    /id="loadsim-no-upside-down"[^>]*\schecked/.test(rawIndexHtml));
+  check('38.2b state.js 預設值也是開啟（createDefaultState）',
+    /noUpsideDown:\s*true/.test(fsMod.readFileSync(path.join(__dirname, '..', 'public', 'js', 'loadsim', 'state.js'), 'utf8')));
+
+  const nextOrient = (orient, flatOnly) => geomModule.loadsimNextOrient({ orient }, flatOnly);
+  check('38.3 geometry：只有方向 0（正放）／1（水平轉 90°）算「貼平」',
+    geomModule.loadsimIsFlatOrient(0) && geomModule.loadsimIsFlatOrient(1) &&
+    !geomModule.loadsimIsFlatOrient(2) && !geomModule.loadsimIsFlatOrient(3) &&
+    !geomModule.loadsimIsFlatOrient(4) && !geomModule.loadsimIsFlatOrient(5));
+  check('38.4 geometry：不可以倒置時「正放 ⇄ 水平轉 90°」循環',
+    nextOrient(0, true) === 1 && nextOrient(1, true) === 0);
+  check('38.5 geometry：不可以倒置時，側倒／前倒會先轉回正放',
+    nextOrient(2, true) === 0 && nextOrient(3, true) === 0 &&
+    nextOrient(4, true) === 0 && nextOrient(5, true) === 0);
+  check('38.6 geometry：沒有開啟時仍是原本的 6 方向循環',
+    nextOrient(0, false) === 1 && nextOrient(1, false) === 2 && nextOrient(5, false) === 0);
+
+  // 乾淨的兩件貨物：ULD1 上放兩件，第 2 件故意是「側倒」（orient=2）
+  stateModule.loadsimApplySnapshot({
+    app: 'agl-loadsim', version: 2, unit: 'cm', activeUnitId: 1,
+    units: [{ id: 1, uldCode: 'Q7-00', plateType: 'thin', specOverrides: {} }],
+    items: [
+      { id: 1, name: 'A', mawb: '', dims: { l: 60, w: 40, h: 30 }, weight: 100, color: '#2563eb', orient: 0, placed: true, staged: false, x: 0, y: 0, z: 0, unitId: 1 },
+      { id: 2, name: 'B', mawb: '', dims: { l: 60, w: 40, h: 30 }, weight: 100, color: '#0ea5e9', orient: 2, placed: true, staged: false, x: 100, y: 0, z: 0, unitId: 1 }
+    ],
+    seq: 3
+  });
+  stateModule.loadsimEmit();
+
+  check('38.7 舊存檔沒有逐件欄位 → 跟隨全域設定（預設 true＝不可以倒置）',
+    state.noUpsideDown === true && state.items.every(item => item.noUpsideDown === true),
+    `global=${state.noUpsideDown} items=${state.items.map(i => i.noUpsideDown).join(',')}`);
+
+  const upsLinesHtml = getEl('loadsim-item-lines').innerHTML;
+  check('38.8 明細表新增「up-side-down」欄（表頭可排序）',
+    upsLinesHtml.includes('data-sort="upside"') && upsLinesHtml.includes('up-side-down'));
+  const upsRowStart = upsLinesHtml.indexOf('class="loadsim-line ');
+  const upsRowHtml = upsRowStart >= 0 ? upsLinesHtml.slice(upsRowStart) : '';
+  check('38.9 欄位排在「狀態」右邊、「刪除」左邊',
+    upsRowHtml.indexOf('loadsim-line-state') >= 0 &&
+    upsRowHtml.indexOf('loadsim-line-state') < upsRowHtml.indexOf('loadsim-line-upside') &&
+    upsRowHtml.indexOf('loadsim-line-upside') < upsRowHtml.indexOf('loadsim-line-actions'));
+  check('38.10 每一列都有 checkbox（逐件切換）',
+    (upsLinesHtml.match(/data-action="toggle-item-upside"/g) || []).length === 2);
+
+  // 勾選全域 → 全部貨物標記、已側倒的自動轉回正放
+  toggleNoUpsideDown(true);
+  const tiltedItem = state.items.find(item => item.id === 2);
+  check('38.11 勾選全域 → state.noUpsideDown = true', state.noUpsideDown === true);
+  check('38.12 勾選全域 → 全部貨物都標記「不可以倒置」',
+    state.items.every(item => item.noUpsideDown === true));
+  check('38.13 已側倒的貨物自動轉回正放（貼平、高度軸向上）',
+    tiltedItem && tiltedItem.orient === 0, tiltedItem ? `orient=${tiltedItem.orient}` : 'no item');
+  check('38.14 提示說明已開啟並列出轉回的件數',
+    getEl('loadsim-toast').textContent.includes('不可以 up-side-down') &&
+    getEl('loadsim-toast').textContent.includes('已轉回正放'),
+    getEl('loadsim-toast').textContent);
+  check('38.15 明細表的 checkbox 跟著全部變成已勾',
+    (getEl('loadsim-item-lines').innerHTML.match(/data-action="toggle-item-upside"[^>]*checked/g) || []).length === 2);
+
+  // 逐件取消 → 只有那一件可以再翻倒（全域仍是開著）
+  toggleLineUpside(2, false);
+  check('38.16 明細表取消勾選 → 只有那一件可以倒置',
+    state.items.find(item => item.id === 2).noUpsideDown === false &&
+    state.items.find(item => item.id === 1).noUpsideDown === true);
+
+  // 雙擊／R／旋轉按鈕走同一條路（rotateItemSafely）：受限制的只能 0 ⇄ 1
+  stateModule.loadsimApplySnapshot({
+    app: 'agl-loadsim', version: 2, unit: 'cm', activeUnitId: 1,
+    units: [{ id: 1, uldCode: 'Q7-00', plateType: 'thin', specOverrides: {} }],
+    items: [
+      { id: 1, name: '限制', mawb: '', dims: { l: 60, w: 40, h: 30 }, weight: 10, color: '#16a34a', orient: 0, placed: false, staged: false, x: 0, y: 0, z: 0, unitId: 1, noUpsideDown: true },
+      { id: 2, name: '自由', mawb: '', dims: { l: 60, w: 40, h: 30 }, weight: 10, color: '#f59e0b', orient: 0, placed: false, staged: false, x: 0, y: 0, z: 0, unitId: 1, noUpsideDown: false }
+    ],
+    noUpsideDown: true,
+    defaultsVersion: 2,
+    seq: 3
+  });
+  stateModule.loadsimEmit();
+  clickPendingAction(1, 'rotate');
+  check('38.17 不可以倒置的貨物：轉一次 → 水平轉 90°（orient=1）',
+    state.items.find(item => item.id === 1).orient === 1,
+    `orient=${state.items.find(item => item.id === 1).orient}`);
+  clickPendingAction(1, 'rotate');
+  check('38.18 再轉一次 → 回到正放（不會進到側倒 orient=2）',
+    state.items.find(item => item.id === 1).orient === 0,
+    `orient=${state.items.find(item => item.id === 1).orient}`);
+  clickPendingAction(2, 'rotate');
+  clickPendingAction(2, 'rotate');
+  check('38.19 沒有標記的貨物：照舊可以轉到側倒（orient=2）',
+    state.items.find(item => item.id === 2).orient === 2,
+    `orient=${state.items.find(item => item.id === 2).orient}`);
+
+  // 逐件勾選會把「側倒」的那件轉回正放
+  toggleLineUpside(2, true);
+  check('38.20 明細表勾選「不可以倒置」→ 該件立刻轉回正放',
+    state.items.find(item => item.id === 2).orient === 0 &&
+    state.items.find(item => item.id === 2).noUpsideDown === true,
+    `orient=${state.items.find(item => item.id === 2).orient}`);
+
+  // 新增貨物沿用當下的全域設定
+  getEl('loadsim-len').value = '60';
+  getEl('loadsim-wid').value = '40';
+  getEl('loadsim-hgt').value = '30';
+  getEl('loadsim-weight').value = '10';
+  getEl('loadsim-qty').value = '1';
+  submitItemForm();
+  const createdItem = state.items[state.items.length - 1];
+  check('38.21 開啟中新增貨物 → 先記住當下的值（不可以倒置）',
+    createdItem && createdItem.noUpsideDown === true,
+    createdItem ? `#${createdItem.id} noUpsideDown=${createdItem.noUpsideDown}` : 'no item');
+
+  // 存檔 / 載入：全域值與逐件值都要保留
+  const snap = stateModule.loadsimSnapshot();
+  check('38.22 快照包含全域、逐件 flag 與預設值版本',
+    snap.noUpsideDown === true && snap.defaultsVersion === 2 &&
+    snap.items.every(item => typeof item.noUpsideDown === 'boolean'),
+    `noUpsideDown=${snap.noUpsideDown} defaultsVersion=${snap.defaultsVersion}`);
+  stateModule.loadsimApplySnapshot({
+    app: 'agl-loadsim', version: 2, unit: 'cm', activeUnitId: 1,
+    units: [{ id: 1, uldCode: 'Q7-00', plateType: 'thin', specOverrides: {} }],
+    items: [
+      { id: 1, dims: { l: 60, w: 40, h: 30 }, weight: 10, orient: 0, placed: false, unitId: 1, noUpsideDown: false }
+    ],
+    noUpsideDown: true,
+    defaultsVersion: 2,
+    seq: 2
+  });
+  check('38.23 載入有逐件值的存檔 → 照存檔（可與全域不同）',
+    state.noUpsideDown === true && state.items[0].noUpsideDown === false);
+  stateModule.loadsimApplySnapshot({
+    app: 'agl-loadsim', version: 2, unit: 'cm', activeUnitId: 1,
+    units: [{ id: 1, uldCode: 'Q7-00', plateType: 'thin', specOverrides: {} }],
+    items: [{ id: 1, dims: { l: 60, w: 40, h: 30 }, weight: 10, orient: 0, placed: false, unitId: 1 }],
+    noUpsideDown: true,
+    defaultsVersion: 2,
+    seq: 2
+  });
+  check('38.24 載入沒有逐件值的存檔 → 一律跟隨全域值（不可以倒置）',
+    state.items[0].noUpsideDown === true);
+
+  // 預設值改版（2026-12-09：預設 true）：舊存檔存著舊預設 false，讀取時要用新預設
+  stateModule.loadsimApplySnapshot({
+    app: 'agl-loadsim', version: 2, unit: 'cm', activeUnitId: 1,
+    units: [{ id: 1, uldCode: 'Q7-00', plateType: 'thin', specOverrides: {} }],
+    items: [{ id: 1, dims: { l: 60, w: 40, h: 30 }, weight: 10, orient: 0, placed: false, unitId: 1, noUpsideDown: false }],
+    noUpsideDown: false,
+    seq: 2
+  });
+  check('38.27 舊存檔（沒有 defaultsVersion）即使存 false → 套用新預設 true',
+    state.noUpsideDown === true && state.items[0].noUpsideDown === true,
+    `global=${state.noUpsideDown} item=${state.items[0].noUpsideDown}`);
+  stateModule.loadsimApplySnapshot({
+    app: 'agl-loadsim', version: 2, unit: 'cm', activeUnitId: 1,
+    units: [{ id: 1, uldCode: 'Q7-00', plateType: 'thin', specOverrides: {} }],
+    items: [{ id: 1, dims: { l: 60, w: 40, h: 30 }, weight: 10, orient: 0, placed: false, unitId: 1, noUpsideDown: false }],
+    noUpsideDown: false,
+    defaultsVersion: 2,
+    seq: 2
+  });
+  check('38.28 新存檔（defaultsVersion=2）取消過就保持取消',
+    state.noUpsideDown === false && state.items[0].noUpsideDown === false,
+    `global=${state.noUpsideDown} item=${state.items[0].noUpsideDown}`);
+
+  // 點 checkbox 不應該把貨物載入 ① 表單（避免誤觸修改）
+  getEl('loadsim-edit-hint').textContent = '';
+  const boxInput = { tagName: 'INPUT', type: 'checkbox', checked: true, dataset: { action: 'toggle-item-upside', id: '1' }, closest: () => null };
+  getEl('loadsim-item-lines').fire('click', { target: boxInput });
+  check('38.25 點明細表的 checkbox 不會載入 ① 表單', getEl('loadsim-edit-hint').textContent === '');
+
+  // 關閉全域 → 回到原本的 6 方向行為
+  toggleNoUpsideDown(false);
+  check('38.26 取消全域勾選 → 回到 6 方向（全部貨物解除標記）',
+    state.noUpsideDown === false && state.items.every(item => item.noUpsideDown === false));
 
   console.log(`\n===== 完成：PASS ${passCount} / FAIL ${failCount} =====`);
   if (failCount > 0) process.exitCode = 1;

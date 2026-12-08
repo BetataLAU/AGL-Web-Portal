@@ -440,6 +440,85 @@ const BOARD_SNAPSHOT = {
     afterAddUnits === beforeUndoUnits + 1 && state.units.length === beforeUndoUnits,
     `${beforeUndoUnits}→${afterAddUnits}→${state.units.length}`);
 
+  // ===== 8. 存檔＝整個工作區：全部 1–4 塊 ULD 都在同 1 份存檔／同 1 個檔 =====
+  stateModule.loadsimApplySnapshot(MULTI_SNAPSHOT);
+  const liveSnapshot = stateModule.loadsimSnapshot();
+  check('8.1 現場快照含 3 塊 ULD 與全部貨物（存檔不會只存作用中的那塊）',
+    liveSnapshot.version === 2 && liveSnapshot.units.length === 3 &&
+    liveSnapshot.items.length === 4 && liveSnapshot.activeUnitId === 2,
+    `units=${liveSnapshot.units.length} items=${liveSnapshot.items.length}`);
+
+  check('8.2 多 ULD 板型代碼清單來自 snapshot.units',
+    plans.loadsimSnapshotUnitCodes(MULTI_SNAPSHOT).join(',') === 'Q7-00,A1,Q3-00' &&
+    plans.loadsimSnapshotUnitCodes(BOARD_SNAPSHOT).join(',') === 'Q7-00',
+    plans.loadsimSnapshotUnitCodes(MULTI_SNAPSHOT).join(','));
+
+  const multiName = plans.loadsimPlanDefaultName(liveSnapshot);
+  check('8.3 多 ULD 預設名稱帶全部板型（Q7-00+A1+Q3-00）',
+    /^Q7-00\+A1\+Q3-00 \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(multiName), multiName);
+
+  const multiExport = plans.loadsimBuildExportFile('三塊板', liveSnapshot);
+  check('8.4 匯出檔名含全部板型（仍是單一 JSON 檔）',
+    /^loadsim-Q7-00-A1-Q3-00-\d{12}\.json$/.test(multiExport.fileName), multiExport.fileName);
+  check('8.5 匯出的 payload 只有 1 份 snapshot，內含 3 塊 ULD 與 4 件貨物',
+    multiExport.payload.snapshot.units.length === 3 &&
+    multiExport.payload.snapshot.items.length === 4 &&
+    multiExport.payload.summary.unitCount === 3 &&
+    multiExport.payload.snapshot.activeUnitId === 2);
+
+  const multiImported = plans.loadsimParseImport(JSON.stringify(multiExport.payload));
+  stateModule.loadsimApplySnapshot(multiImported.snapshot);
+  check('8.6 匯入同一個檔 → 3 塊 ULD 與貨物歸屬全部還原',
+    state.units.length === 3 && state.items.length === 4 &&
+    state.units.map(unit => unit.uldCode).join(',') === 'Q7-00,A1,Q3-00' &&
+    state.items.find(item => item.id === 1).unitId === 1 &&
+    state.items.find(item => item.id === 3).unitId === 2 &&
+    state.items.find(item => item.id === 4).unitId === 3,
+    `units=${state.units.length} items=${state.items.length}`);
+
+  storage.delete(plans.LOADSIM_PLANS_KEY);
+  plans.loadsimLocalSavePlan('三塊板', stateModule.loadsimSnapshot());
+  const localMulti = plans.loadsimLocalPlans();
+  check('8.7 本機存檔一樣只留 1 筆（不是每塊 ULD 各一筆），內含 3 塊',
+    localMulti.length === 1 && localMulti[0].snapshot.units.length === 3 &&
+    localMulti[0].summary.unitCount === 3,
+    `${localMulti.length} 筆`);
+
+  calls.length = 0;
+  apiResponse = {
+    data: {
+      id: 11, name: '三塊板', uld_code: 'Q7-00 ×3', plate_type: 'thick', unit_count: 3,
+      item_count: 4, board_count: 2, total_kg: 1500, gross_kg: 1620, utilization_pct: 59.4,
+      saved_at: '2026-12-08T02:00:00.000Z'
+    }
+  };
+  const cloudSaved = await plans.loadsimCloudSave({ name: '三塊板', snapshot: stateModule.loadsimSnapshot() });
+  check('8.8 雲端存檔只發 1 次請求，body 內含 3 塊 ULD 與全部貨物',
+    calls.length === 1 && calls[0].method === 'POST' &&
+    calls[0].body.snapshot.units.length === 3 && calls[0].body.snapshot.items.length === 4 &&
+    calls[0].body.summary.unitCount === 3,
+    calls.length ? `${calls.length} 次 ${calls[0].method} ${calls[0].url}` : 'no call');
+  check('8.9 雲端回應的 unit_count → 清單顯示「3 板」',
+    !!cloudSaved && cloudSaved.unitCount === 3 &&
+    plans.loadsimPlanMetaText(cloudSaved).includes('3 板'),
+    cloudSaved ? plans.loadsimPlanMetaText(cloudSaved) : 'null');
+
+  // ===== 9. 靜態檢查：存檔＝整個工作區（文案 / 後端欄位）=====
+  const routeSrc = fs.readFileSync(path.join(root, 'routes', 'loadsim.js'), 'utf8');
+  check('9.1 後端 loadsim_plans 有 unit_count（新建表＋舊 DB ALTER）',
+    dbSrc.includes('unit_count INTEGER DEFAULT 1') &&
+    /ALTER TABLE loadsim_plans ADD COLUMN unit_count/.test(dbSrc));
+  check('9.2 後端 INSERT / UPDATE / 清單都帶 unit_count',
+    /INSERT INTO loadsim_plans[\s\S]*unit_count/.test(routeSrc) &&
+    /SET name = \?, uld_code = \?, plate_type = \?, unit_count = \?/.test(routeSrc) &&
+    /SELECT id, name, uld_code, plate_type, unit_count/.test(routeSrc));
+  check('9.3 存檔視窗文案說明「全部 ULD 存成同一份」',
+    loadsimSrc.includes('儲存整份工作區（全部 ULD）') &&
+    loadsimSrc.includes('目前工作區的全部 ULD') &&
+    loadsimSrc.includes('loadsimUnitLabelText'));
+  check('9.4 匯出按鈕改為「全部 ULD（1 個 JSON 檔）」',
+    loadsimSrc.includes('匯出全部 ULD（1 個 JSON 檔）'));
+
   console.log(`\n===== 完成：PASS ${passCount} / FAIL ${failCount} =====`);
   if (failCount > 0) process.exitCode = 1;
 })().catch((err) => {

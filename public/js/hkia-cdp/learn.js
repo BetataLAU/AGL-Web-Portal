@@ -1,6 +1,7 @@
 // ===== HKIA CDP：互動式教學（Learning Hub）=====
 import { esc, lintHtml, copyText } from './ui.js';
 import { getPreset } from './presets.js';
+import { PUBLIC_WEBHOOK_URL } from './public-url.js';
 
 const FLOW_STEPS = {
   full: [
@@ -89,9 +90,9 @@ function asyncHtml() {
     <div class="hkia-three">
       <div><strong>202 Accepted</strong><p>代表「已受理、還沒處理完」。不是失敗，也不代表 CTO 已接受。</p></div>
       <div><strong>Polling（#402）</strong><p>你主動每隔幾秒查一次；實作簡單，但有延遲與多餘請求。</p></div>
-      <div><strong>Webhook Callback</strong><p>CTO 處理完主動 POST 回來；即時、省請求，但後端必須是公開可達的 URL。</p></div>
+      <div><strong>Webhook Callback</strong><p>CTO 處理完主動 POST 到 <code>portal.betata.net</code>；即時、省請求。</p></div>
     </div>
-    <p class="hkia-muted">本平台把 Callback 記在 <code>POST /api/hkia-cdp/webhook</code>，並用 SSE 即時推到「Callback 監控」頁；Mock 模式會在設定的延遲後自動模擬一次。</p>
+    <p class="hkia-muted">交給 AAHK 的 Callback 位址是 <code>${esc(PUBLIC_WEBHOOK_URL)}</code>。平台收到後用 SSE 推到「Callback 監控」頁；Mock 模式會在設定的延遲後自動模擬一次。</p>
   </section>`;
 }
 

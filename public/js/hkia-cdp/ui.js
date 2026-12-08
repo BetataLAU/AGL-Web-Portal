@@ -1,4 +1,6 @@
 // ===== HKIA CDP Testing Site：共用 UI 小工具 =====
+import { PUBLIC_WEBHOOK_URL } from './public-url.js';
+
 export const esc = (value) => String(value === undefined || value === null ? '' : value)
   .replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -105,7 +107,7 @@ export function resultHtml(result, options = {}) {
       ${result.requestId ? `<dt>x-request-id</dt><dd><code>${esc(result.requestId)}</code></dd>` : ''}
       ${result.signature ? `<dt>簽章</dt><dd>${esc(result.signature.algorithm)} · <code>${esc(result.signature.hash)}</code></dd>` : ''}
     </dl>
-    ${result.callback && result.callback.expected ? `<div class="hkia-note">⏳ 非同步請求已受理（HTTP ${esc(result.status)}）；Callback 會送到 <code>${esc(result.callback.url || '/api/hkia-cdp/webhook')}</code>${result.callback.delayMs ? `，約 ${esc(result.callback.delayMs)} ms 後` : ''}。source_id = <code>${esc(result.callback.sourceId || result.requestId || '')}</code></div>` : ''}
+    ${result.callback && result.callback.expected ? `<div class="hkia-note">⏳ 非同步請求已受理（HTTP ${esc(result.status)}）；Callback 會送到 <code>${esc(result.callback.url && result.callback.url.charAt(0) !== '/' ? result.callback.url : PUBLIC_WEBHOOK_URL)}</code>${result.callback.delayMs ? `，約 ${esc(result.callback.delayMs)} ms 後` : ''}。source_id = <code>${esc(result.callback.sourceId || result.requestId || '')}</code></div>` : ''}
     ${errorList(errs)}
     ${okMessage ? `<div class="hkia-note is-ok">✓ ${esc(okMessage)}</div>` : ''}
     <details class="hkia-json" ${result.ok ? '' : 'open'}>

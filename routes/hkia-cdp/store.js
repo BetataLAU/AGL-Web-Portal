@@ -19,8 +19,8 @@ const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
 const MOCK_STATE_FILE = path.join(DATA_DIR, 'mock-state.json');
 
 const ENVIRONMENTS = {
-  mock: { key: 'mock', label: 'Local Mock', baseUrl: '', note: '本機模擬器，免憑證、免 IP 白名單（可完整體驗 202 + Callback）' },
-  sit: { key: 'sit', label: 'SIT', baseUrl: 'https://api-external.sit.hkiacargo.com', note: 'HKIA 官方測試環境（需 mTLS 憑證與 IP 白名單）' },
+  mock: { key: 'mock', label: 'MOCK · 本機模擬', baseUrl: '', note: '請求留在本機，不會連到 HKIA。免憑證、免 IP 白名單。Callback 由本機自動產生。' },
+  sit: { key: 'sit', label: 'SIT · HKIA 官方測試', baseUrl: 'https://api-external.sit.hkiacargo.com', note: '請求送到 https://api-external.sit.hkiacargo.com。需要 mTLS 憑證與 IP 白名單。Callback 由 HKIA 打到 https://portal.betata.net/api/hkia-cdp/webhook。' },
   prod: { key: 'prod', label: 'Production', baseUrl: 'https://api-external.hkiacargo.com', note: '正式環境，請務必確認後再送出' }
 };
 

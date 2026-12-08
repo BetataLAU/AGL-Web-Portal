@@ -354,7 +354,7 @@ function makePayload(overrides) {
     // ---- Webhook ----
     const webhookInfo = await req('GET', '/api/hkia-cdp/webhook');
     check('GET /webhook → 顯示回調 URL 與預期 body',
-      webhookInfo.status === 200 && String(webhookInfo.body.endpoint).indexOf('/api/hkia-cdp/webhook') !== -1);
+      webhookInfo.status === 200 && webhookInfo.body.endpoint === 'https://portal.betata.net/api/hkia-cdp/webhook');
     check('Webhook 缺 source_id → 400', (await req('POST', '/api/hkia-cdp/webhook', { status: 'X' })).status === 400);
 
     await req('PUT', '/api/hkia-cdp/config', { webhookPass: 'pw123' });

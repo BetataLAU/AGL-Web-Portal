@@ -2,18 +2,29 @@
 
 > ⚠️ 本檔案由 `scripts/sync-project-state.js` 自動產生，**請勿手動編輯**。
 > 更新方式：執行 `npm run sync`。
-> 最後更新：2026/12/2 下午3:15:37
+> 最後更新：2026/12/8 上午11:55:28
 
 ## 🔄 Git 變更狀態
 
 ```
 M FILE_INVENTORY.md
-M public/css/layout.css
+M data/templates/shipper-role-summary-2026.xlsx
+M public/css/hkia-cdp.css
 M public/index.html
-M server.js
+M public/js/hkia-cdp.js
+M public/js/hkia-cdp/flow.js
+M public/js/hkia-cdp/learn.js
+M public/js/hkia-cdp/presets.js
+M public/js/hkia-cdp/ui.js
+M routes/hkia-cdp/index.js
+M routes/hkia-cdp/store.js
+M scripts/test-hkia-cdp-api.js
+M scripts/test-hkia-cdp.js
+?? public/js/hkia-cdp/public-url.js
+?? public/js/hkia-cdp/run-all.js
 ```
 
-## 📁 檔案清單（共 296 個檔案）
+## 📁 檔案清單（共 298 個檔案）
 
 ### (根目錄)
 
@@ -21,11 +32,11 @@ M server.js
 - `.dockerignore`（223 B）
 - `.gitattributes`（316 B）
 - `.gitignore`（1.2 KB）
-- `CLAUDE.md`（146.2 KB）
+- `CLAUDE.md`（146.5 KB）
 - `Dockerfile`（1.3 KB）
-- `PROJECT_MAP.md`（49.8 KB）
+- `PROJECT_MAP.md`（50.0 KB）
 - `README.md`（27.8 KB）
-- `WORKSPACE_STATE.md`（178.5 KB）
+- `WORKSPACE_STATE.md`（179.3 KB）
 - `database.db-shm`（32.0 KB）
 - `database.db-wal`（4031.5 KB）
 - `hkia_cdp_testing_site_prd.md`（17.6 KB）
@@ -36,7 +47,7 @@ M server.js
 
 - `data/templates/cainiao-sli-eli-template.xlsm`（214.7 KB）
 - `data/templates/cainiao-sli-eli-template.xlsx`（93.7 KB）
-- `data/templates/shipper-role-summary-2026.xlsx`（704.5 KB）
+- `data/templates/shipper-role-summary-2026.xlsx`（722.0 KB）
 - `data/templates/sli-eli-blank-meta.json`（1.2 KB）
 - `data/templates/sli-eli-blank.pdf`（114.0 KB）
 - `data/templates/sli-eli-fieldmap.default.json`（13.7 KB）
@@ -106,7 +117,7 @@ M server.js
 ### db
 
 - `db/database.js`（23.1 KB）
-- `db/db-dump.sql`（272.8 KB）
+- `db/db-dump.sql`（271.1 KB）
 
 ### docs
 
@@ -124,7 +135,7 @@ M server.js
 
 ### public
 
-- `public/index.html`（39.7 KB）
+- `public/index.html`（39.8 KB）
 - `public/login.html`（8.5 KB）
 - `public/sli-eli-layout.html`（8.9 KB）
 - `public/users.html`（31.5 KB）
@@ -135,7 +146,7 @@ M server.js
 - `public/css/base.css`（3.8 KB）
 - `public/css/components.css`（10.3 KB）
 - `public/css/dbviewer.css`（15.6 KB）
-- `public/css/hkia-cdp.css`（16.2 KB）
+- `public/css/hkia-cdp.css`（18.3 KB）
 - `public/css/layout.css`（19.6 KB）
 - `public/css/loading-plan.css`（29.3 KB）
 - `public/css/loadsim.css`（29.5 KB）
@@ -159,7 +170,7 @@ M server.js
 - `public/js/chat.js`（1.7 KB）
 - `public/js/contours.js`（20.3 KB）
 - `public/js/dbviewer.js`（42.7 KB）
-- `public/js/hkia-cdp.js`（29.5 KB）
+- `public/js/hkia-cdp.js`（35.1 KB）
 - `public/js/loading-plan.js`（955 B）
 - `public/js/loadsim.js`（85.2 KB）
 - `public/js/main.js`（14.8 KB）
@@ -184,12 +195,14 @@ M server.js
 - `public/js/hkia-cdp/api.js`（2.4 KB）
 - `public/js/hkia-cdp/cto-validator.js`（16.7 KB）
 - `public/js/hkia-cdp/error-codes.js`（9.7 KB）
-- `public/js/hkia-cdp/flow.js`（30.1 KB）
-- `public/js/hkia-cdp/learn.js`（9.9 KB）
-- `public/js/hkia-cdp/presets.js`（9.5 KB）
+- `public/js/hkia-cdp/flow.js`（31.3 KB）
+- `public/js/hkia-cdp/learn.js`（10.0 KB）
+- `public/js/hkia-cdp/presets.js`（10.4 KB）
+- `public/js/hkia-cdp/public-url.js`（302 B）
 - `public/js/hkia-cdp/query.js`（10.9 KB）
+- `public/js/hkia-cdp/run-all.js`（8.2 KB）
 - `public/js/hkia-cdp/snippets.js`（3.3 KB）
-- `public/js/hkia-cdp/ui.js`（10.5 KB）
+- `public/js/hkia-cdp/ui.js`（10.6 KB）
 
 ### public/js/loading-plan
 
@@ -289,10 +302,10 @@ M server.js
 ### routes/hkia-cdp
 
 - `routes/hkia-cdp/http-client.js`（14.9 KB）
-- `routes/hkia-cdp/index.js`（25.1 KB）
+- `routes/hkia-cdp/index.js`（25.3 KB）
 - `routes/hkia-cdp/mock.js`（13.7 KB）
 - `routes/hkia-cdp/signature.js`（2.4 KB）
-- `routes/hkia-cdp/store.js`（8.7 KB）
+- `routes/hkia-cdp/store.js`（8.9 KB）
 
 ### routes/loading-plan
 
@@ -336,7 +349,7 @@ M server.js
 - `scripts/test-db-snapshot.js`（4.5 KB）
 - `scripts/test-hkia-cdp-api.js`（23.9 KB）
 - `scripts/test-hkia-cdp-ui.js`（12.9 KB）
-- `scripts/test-hkia-cdp.js`（20.0 KB）
+- `scripts/test-hkia-cdp.js`（21.5 KB）
 - `scripts/test-loading-plan-api.js`（34.8 KB）
 - `scripts/test-loading-plan-calc.js`（13.7 KB）
 - `scripts/test-loading-plan-crd.js`（5.4 KB）

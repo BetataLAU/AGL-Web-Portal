@@ -2,7 +2,10 @@
 // 這支是 ESM 模組：public/index.html 以 <script type="module" src="./js/hkia-cdp.js"> 載入。
 import { esc, badge, toast, copyText, resultHtml, jsonHtml } from './hkia-cdp/ui.js';
 import { hkiaApi } from './hkia-cdp/api.js';
-import { createFullState, createLiteState, renderFull, mountFull, renderLite, mountLite } from './hkia-cdp/flow.js';
+import { createFullState, createLiteState, renderFull, mountFull, renderLite, mountLite, loadFullSample } from './hkia-cdp/flow.js';
+import { COMPLETE_SAMPLES } from './hkia-cdp/presets.js';
+import { runAllApis, runAllHtml } from './hkia-cdp/run-all.js';
+import { PUBLIC_WEBHOOK_URL } from './hkia-cdp/public-url.js';
 import { createQueryState, renderQuery, mountQuery } from './hkia-cdp/query.js';
 import { renderLearn, mountLearn } from './hkia-cdp/learn.js';
 
@@ -26,6 +29,7 @@ const state = {
   callbacks: [],
   pending: [],
   auth: null,
+  runAll: null,
   sse: 'idle',
   tokenTick: 0,
   full: createFullState(),
@@ -35,6 +39,11 @@ const state = {
 
 let rootEl = null;
 let toastTimer = null;
+
+function webhookUrl() {
+  const fromServer = state.meta && state.meta.webhookUrl;
+  return fromServer || PUBLIC_WEBHOOK_URL;
+}
 
 function getRoot() {
   if (!rootEl) rootEl = document.getElementById('hkia-root');
@@ -130,6 +139,8 @@ function renderApp() {
   const mtlsLabel = mockEnv ? 'Mock 免憑證' : (mtls.ok ? 'mTLS 就緒' : 'mTLS 未就緒');
   const mtlsKind = mockEnv ? 'info' : (mtls.ok ? 'ok' : 'warn');
   root.innerHTML = `<div class="hkia-shell">
+    ${venueBannerHtml(cfg, mtls)}
+    ${runAllHtml(state.runAll)}
     <div class="hkia-topbar">
       <div class="hkia-topbar-meta">
         <span class="hkia-env hkia-env--${esc(cfg.env || 'mock')}">${esc(envLabel(cfg.env || 'mock'))}</span>
@@ -139,6 +150,7 @@ function renderApp() {
         <span class="hkia-token" data-token-box></span>
       </div>
       <div class="hkia-topbar-actions">
+        <button type="button" class="pill btn-primary" data-action="run-all" ${state.runAll && state.runAll.running ? 'disabled' : ''}>▶ 一次跑完全部 API</button>
         <button type="button" class="pill" data-action="reload">↻ 重新整理</button>
         <button type="button" class="pill" data-action="auth-test">測試 #001</button>
       </div>
@@ -151,6 +163,53 @@ function renderApp() {
   updateTopbar();
   renderTokenBox();
   mountActiveTab();
+}
+
+function venueBannerHtml(cfg, mtls) {
+  const env = cfg.env || 'mock';
+  const delay = cfg.mockDelayMs === undefined ? 2500 : cfg.mockDelayMs;
+  const mtlsReady = !!(mtls && mtls.ok);
+  const copy = {
+    mock: {
+      title: '現在是 MOCK 場地',
+      body: `請求留在本機，不會連到 HKIA。不用憑證，也不用 IP 白名單。送出 #401 / #415 後，約 ${delay} ms 由本機自動 Callback。`
+    },
+    sit: {
+      title: '現在是 SIT 場地',
+      body: `請求會真正送到 https://api-external.sit.hkiacargo.com。需要 mTLS 憑證，以及 AAHK 把來源 IP 加入白名單。HKIA 的 Callback 打到 ${PUBLIC_WEBHOOK_URL}。${mtlsReady ? '憑證已就緒。' : '目前憑證尚未就緒，送出前請先到設定上傳 .pem / .key。'}`
+    },
+    prod: {
+      title: '現在是 Production 場地',
+      body: '請求會送到 HKIA 正式環境。每一筆送出都會再要求確認。'
+    }
+  };
+  const text = copy[env] || copy.mock;
+  const button = (key, label) => `<button type="button" class="${env === key ? 'is-on' : ''}" data-env-switch="${key}" aria-pressed="${env === key ? 'true' : 'false'}">${label}</button>`;
+  return `<section class="hkia-venue hkia-venue--${esc(env)}">
+    <div>
+      <strong>${esc(text.title)}</strong>
+      <p>${esc(text.body)}</p>
+    </div>
+    <div class="hkia-venue-switch">
+      ${button('mock', 'MOCK')}
+      ${button('sit', 'SIT')}
+    </div>
+  </section>`;
+}
+
+function samplesHtml() {
+  return `<section>
+    <h4 class="hkia-h4">三個完整測試樣本</h4>
+    <p class="hkia-muted">MOCK 與 SIT 用同一份資料。點一個樣本後，依序按 #405、#409、#401 即可跑完。樣本已附測試安檢圖。</p>
+    <div class="hkia-samples">
+      ${COMPLETE_SAMPLES.map((preset) => `<article class="hkia-sample">
+        <strong>${esc(preset.label)}</strong>
+        <span class="hkia-muted">${esc(preset.cto)} · ${esc(preset.cargoType)} · #405 → #409 → #401</span>
+        <p class="hkia-muted">${esc(preset.note)}</p>
+        <button type="button" class="hkia-mini" data-use-sample="${esc(preset.id)}">用這個樣本開始</button>
+      </article>`).join('')}
+    </div>
+  </section>`;
 }
 
 function tabHtml() {
@@ -186,7 +245,7 @@ function dashboardHtml() {
         <small>目前環境</small>
         <strong>${esc(envLabel(cfg.env))}</strong>
         <span class="hkia-muted">${esc((state.meta && state.meta.environments && state.meta.environments[cfg.env] && state.meta.environments[cfg.env].note) || '')}</span>
-        <button type="button" class="hkia-mini" data-goto="settings">切換環境</button>
+        <button type="button" class="hkia-mini" data-goto="settings">憑證 / 密碼</button>
       </div>
       <div class="hkia-card">
         <small>mTLS / TLS 1.2</small>
@@ -203,10 +262,12 @@ function dashboardHtml() {
       <div class="hkia-card">
         <small>Webhook / Callback</small>
         <strong>${callbackCount} 筆回調</strong>
-        <span class="hkia-muted"><code>POST /api/hkia-cdp/webhook</code></span>
+        <span class="hkia-muted"><code>${esc(webhookUrl())}</code></span>
         <button type="button" class="hkia-mini" data-goto="callback">開啟監控台</button>
       </div>
     </div>
+
+    ${samplesHtml()}
 
     <div class="hkia-actions">
       <button type="button" class="pill btn-primary" data-goto="full">▶ 開始 Full Flow</button>
@@ -276,8 +337,7 @@ function callbackCard(item) {
 
 function callbacksHtml() {
   const items = state.callbacks || [];
-  let webhookUrl = '/api/hkia-cdp/webhook';
-  try { webhookUrl = new URL('/api/hkia-cdp/webhook', window.location.href).href; } catch (err) { /* ignore */ }
+  const url = webhookUrl();
   return `<div class="hkia-callbacks" data-scope="callback">
     <div class="hkia-flow-head">
       <div>
@@ -288,8 +348,8 @@ function callbacksHtml() {
       <button type="button" class="pill" data-action="clear-history">清除歷史</button>
     </div>
     <div class="hkia-webhook-url">
-      <span>回調 URL（提供給 AAHK）</span>
-      <code data-webhook-url>${esc(webhookUrl)}</code>
+      <span>回調 URL（提供給 AAHK，固定位址）</span>
+      <code data-webhook-url>${esc(url)}</code>
       <button type="button" class="hkia-mini" data-copy-webhook>複製</button>
       ${state.config && state.config.hasWebhookPass ? badge('Basic Auth 已啟用', 'ok') : badge('未啟用 Basic Auth', 'warn')}
     </div>
@@ -319,8 +379,7 @@ function settingsHtml() {
   const meta = state.meta || {};
   const openssl = meta.openssl || {};
   const envs = meta.environments || {};
-  let webhookUrl = '/api/hkia-cdp/webhook';
-  try { webhookUrl = new URL('/api/hkia-cdp/webhook', window.location.href).href; } catch (err) { /* ignore */ }
+  const url = webhookUrl();
   return `<div class="hkia-settings" data-scope="settings">
     <div class="hkia-flow-head">
       <div>
@@ -334,9 +393,9 @@ function settingsHtml() {
     <div class="hkia-formgrid">
       <label class="hkia-field"><span>環境 <em>${esc((envs[cfg.env] && envs[cfg.env].note) || '')}</em></span>
         <select data-setting="env">
-          <option value="mock" ${cfg.env === 'mock' ? 'selected' : ''}>Local Mock（本機模擬）</option>
-          <option value="sit" ${cfg.env === 'sit' ? 'selected' : ''}>SIT（api-external.sit）</option>
-          <option value="prod" ${cfg.env === 'prod' ? 'selected' : ''}>Production（正式，送出需二次確認）</option>
+          <option value="mock" ${cfg.env === 'mock' ? 'selected' : ''}>MOCK · 本機模擬（不連 HKIA）</option>
+          <option value="sit" ${cfg.env === 'sit' ? 'selected' : ''}>SIT · HKIA 官方測試（api-external.sit）</option>
+          <option value="prod" ${cfg.env === 'prod' ? 'selected' : ''}>Production · 正式（送出需二次確認）</option>
         </select>
       </label>
       <label class="hkia-field"><span>角色 Role</span>
@@ -376,7 +435,8 @@ function settingsHtml() {
     <p class="hkia-muted">憑證存放於 <code>data/hkia-cdp/certs/</code>（已列入 .gitignore）。私鑰必須是 PKCS#8（BEGIN PRIVATE KEY）。若 AAHK 只提供一個「憑證＋私鑰」合併的 <code>.pem</code>，可把 Private Key 路徑指向同一個 <code>.pem</code>。</p>
 
     <h4 class="hkia-h4">Webhook 回調位置</h4>
-    <div class="hkia-webhook-url"><code>${esc(webhookUrl)}</code><button type="button" class="hkia-mini" data-copy-webhook>複製</button></div>
+    <p class="hkia-muted">請把這個網址交給 AAHK 作為非同步 Callback。不論你用本機或 <code>portal.betata.net</code> 開啟本頁，顯示的都是這一個固定位址。</p>
+    <div class="hkia-webhook-url"><code data-webhook-url>${esc(url)}</code><button type="button" class="hkia-mini" data-copy-webhook>複製</button></div>
 
     <h4 class="hkia-h4">OpenSSL 憑證產生小幫手</h4>
     <div class="hkia-openssl">
@@ -451,6 +511,52 @@ async function runAuthTest(button) {
   });
 }
 
+async function runAllButton() {
+  if (state.runAll && state.runAll.running) return;
+  const env = state.config ? state.config.env : 'mock';
+  if (env === 'prod' && !window.confirm('目前是 Production。確定要連續送出全部 15 支 API？')) return;
+  state.runAll = { running: true, items: [] };
+  renderApp();
+  const paint = (items) => {
+    state.runAll = { running: true, items };
+    const host = document.querySelector('[data-runall]');
+    if (host) host.outerHTML = runAllHtml(state.runAll);
+  };
+  try {
+    const items = await runAllApis({
+      authTest: (body) => hkiaApi.authTest(body || {}),
+      proxy: (options) => hkiaApi.proxy(Object.assign({ confirmProd: true }, options)),
+      onStep: paint
+    });
+    state.runAll = { running: false, items };
+    const pass = items.filter((item) => item.ok).length;
+    toast(`全部 API 跑完：${pass} PASS / ${items.length - pass} FAIL`, pass === items.length);
+  } catch (err) {
+    if (!state.runAll) state.runAll = { items: [] };
+    state.runAll.running = false;
+    toast(`全部 API 中斷：${err.message}`, false);
+  }
+  const host = document.querySelector('[data-runall]');
+  if (host) host.outerHTML = runAllHtml(state.runAll);
+  else renderApp();
+}
+
+async function switchEnv(env, button) {
+  if (!env || (state.config && state.config.env === env)) return;
+  await withButton(button, '切換中…', async () => {
+    try {
+      const res = await hkiaApi.saveConfig({ env });
+      state.config = res.config;
+      state.auth = null;
+      toast(env === 'sit' ? '已切到 SIT：之後的請求會送到 HKIA 測試環境' : '已切到 MOCK：之後的請求留在本機');
+      await Promise.all([loadMeta(), loadHealth()]);
+      renderApp();
+    } catch (err) {
+      toast(`切換場地失敗：${err.message}`, false);
+    }
+  });
+}
+
 async function saveSettings(button) {
   await withButton(button, '儲存中…', async () => {
     const payload = {};
@@ -516,14 +622,36 @@ async function simulateCallback(button) {
 }
 
 // ---------- 事件委派（root 只綁一次；分頁／通用動作） ----------
-const COMMON_ACTIONS = ['reload', 'auth-test', 'save-settings', 'reset-mock', 'clear-history', 'reload-callbacks', 'simulate-callback'];
+const COMMON_ACTIONS = ['reload', 'auth-test', 'save-settings', 'reset-mock', 'clear-history', 'reload-callbacks', 'simulate-callback', 'run-all'];
 
 function bindRootEvents(root) {
+  root.addEventListener('dblclick', (event) => {
+    const row = event.target.closest('[data-runall-index]');
+    if (!row || !root.contains(row)) return;
+    const detail = root.querySelector(`[data-runall-detail="${row.getAttribute('data-runall-index')}"]`);
+    if (!detail) return;
+    const open = !detail.classList.contains('is-open');
+    detail.classList.toggle('is-open', open);
+    row.classList.toggle('is-open', open);
+  });
   root.addEventListener('click', async (event) => {
     const tabBtn = event.target.closest('[data-tab]');
     if (tabBtn && root.contains(tabBtn)) {
       state.tab = tabBtn.getAttribute('data-tab');
       renderApp();
+      return;
+    }
+    const envBtn = event.target.closest('[data-env-switch]');
+    if (envBtn && root.contains(envBtn)) {
+      await switchEnv(envBtn.getAttribute('data-env-switch'), envBtn);
+      return;
+    }
+    const sampleBtn = event.target.closest('[data-use-sample]');
+    if (sampleBtn && root.contains(sampleBtn)) {
+      loadFullSample(state.full, sampleBtn.getAttribute('data-use-sample'));
+      state.tab = 'full';
+      renderApp();
+      toast('已載入樣本。依序按 #405、#409、#401。上方色條是目前場地。');
       return;
     }
     const goto = event.target.closest('[data-goto]');
@@ -575,7 +703,8 @@ function bindRootEvents(root) {
       toast('已重新載入');
       return;
     }
-    if (action === 'simulate-callback') { await simulateCallback(button); }
+    if (action === 'simulate-callback') { await simulateCallback(button); return; }
+    if (action === 'run-all') { await runAllButton(button); }
   });
 
   root.addEventListener('change', async (event) => {

@@ -88,14 +88,29 @@ function base(overrides) {
   }, overrides || {});
 }
 
+// 1×1 PNG。完整測試樣本附上這張圖，#409 不用先找檔案。
+const SAMPLE_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+export function sampleScreeningImage() {
+  return {
+    name: 'sample-screening.png',
+    contentType: 'image/png',
+    size: 70,
+    base64: SAMPLE_PNG_BASE64,
+    preview: `data:image/png;base64,${SAMPLE_PNG_BASE64}`
+  };
+}
+
 export const PRESETS = [
   {
     id: 'bulk_aat',
-    label: 'Bulk → AAT',
+    label: '樣本 1 · AAT Bulk',
     api: '#405',
     cto: 'AAT',
     cargoType: 'BUK',
-    note: '單一 ULD；AAT 需要 securityStatus.statusCode 與車牌。',
+    complete: true,
+    sampleNo: 1,
+    note: '完整測試樣本 1。MOCK 與 SIT 用同一份資料，依序做 #405 → #409 → #401。AAT 需要 securityStatus 與車牌。已附測試安檢圖。',
     build: () => base({
       ctoCode: 'AAT', cargoType: 'BUK', screeningMethod: 'RACSF',
       securityStatus: { statusCode: 'SPX', screeningMethod: 'RACSF' },
@@ -104,11 +119,13 @@ export const PRESETS = [
   },
   {
     id: 'bulk_cpsl',
-    label: 'Bulk → CPSL',
+    label: '樣本 2 · CPSL Bulk',
     api: '#405',
     cto: 'CPSL',
     cargoType: 'BUK',
-    note: 'CPSL：CX + BUK 需要 raCode / rfCode；seal 最長 30。',
+    complete: true,
+    sampleNo: 2,
+    note: '完整測試樣本 2。MOCK 與 SIT 用同一份資料，依序做 #405 → #409 → #401。CPSL 的 CX + BUK 需要 raCode / rfCode。已附測試安檢圖。',
     build: () => base({
       ctoCode: 'CPSL', cargoType: 'BUK', airlineCode: 'CX',
       seal: 'CX-SEAL-0001',
@@ -117,11 +134,13 @@ export const PRESETS = [
   },
   {
     id: 'bulk_hactl',
-    label: 'Bulk → HACTL',
+    label: '樣本 3 · HACTL Bulk',
     api: '#405',
     cto: 'HACTL',
     cargoType: 'BUK',
-    note: 'HACTL：重量 1 位小數、體積 2 位小數、ASI 全大寫 ≤60、車牌 ≤8。',
+    complete: true,
+    sampleNo: 3,
+    note: '完整測試樣本 3。MOCK 與 SIT 用同一份資料，依序做 #405 → #409 → #401。HACTL 重量 1 位小數、體積 2 位小數、ASI 全大寫。已附測試安檢圖。',
     build: () => base({
       ctoCode: 'HACTL', cargoType: 'BUK', airlineCode: 'CX',
       vehicleRegistration: 'AB1234',
@@ -214,6 +233,8 @@ export const PRESETS = [
 export function getPreset(id) {
   return PRESETS.find((p) => p.id === id) || PRESETS[0];
 }
+
+export const COMPLETE_SAMPLES = PRESETS.filter((preset) => preset.complete);
 
 // 由 Export Order 建立 #401 預報關單 payload（沿用單號與貨物資料）
 export function buildPreDeclarationPayload(exportOrder, options = {}) {

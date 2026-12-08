@@ -22,6 +22,11 @@ const ErrorCodes = require('../../public/js/hkia-cdp/error-codes');
 
 const router = express.Router();
 const webhookRouter = express.Router();
+const PUBLIC_BASE_URL = String(process.env.PUBLIC_BASE_URL || 'https://portal.betata.net').replace(/\/$/, '');
+
+function publicWebhookUrl() {
+  return `${PUBLIC_BASE_URL}/api/hkia-cdp/webhook`;
+}
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
 const OPENSSL_HELP = {
@@ -101,6 +106,7 @@ router.get('/config', (req, res) => {
     apis: publicApis(),
     openssl: OPENSSL_HELP,
     webhookPath: '/api/hkia-cdp/webhook',
+    webhookUrl: publicWebhookUrl(),
     limits: Object.assign({ timeoutMs: 30000, tokenTtlSeconds: 300, ratePerSecond: 15 }, hk.rateLimiter.stats()),
     tokens: hk.tokenCacheInfo(false),
     sseClients: store.sseClientCount()
@@ -257,7 +263,8 @@ router.get('/health', (req, res) => {
     sseClients: store.sseClientCount(),
     rateLimit: hk.rateLimiter.stats(),
     history: store.listHistory(1).length,
-    webhookPath: '/api/hkia-cdp/webhook'
+    webhookPath: '/api/hkia-cdp/webhook',
+    webhookUrl: publicWebhookUrl()
   });
 });
 
@@ -413,7 +420,7 @@ router.post('/proxy', wrap(async (req, res) => {
         });
         const timer = setTimeout(() => { invokeCallback(mockRes.callback); }, delayMs);
         if (timer.unref) timer.unref();
-        callbackInfo = { expected: true, delayMs, sourceId: requestId, url: '/api/hkia-cdp/webhook', preview: mockRes.callback };
+        callbackInfo = { expected: true, delayMs, sourceId: requestId, url: publicWebhookUrl(), preview: mockRes.callback };
       }
     } else {
       await hk.rateLimiter.acquire();
@@ -440,7 +447,7 @@ router.post('/proxy', wrap(async (req, res) => {
           requestId, api, env, ctoCode: payload.ctoCode || '', status: 'PENDING',
           createdAt: new Date().toISOString(), sourceId: requestId, preview: sanitizeForHistory(result.data)
         });
-        callbackInfo = { expected: true, delayMs: null, sourceId: requestId, url: '/api/hkia-cdp/webhook' };
+        callbackInfo = { expected: true, delayMs: null, sourceId: requestId, url: publicWebhookUrl() };
       }
     }
   } catch (err) {
@@ -526,15 +533,13 @@ function basicAuthorized(req, cfg) {
 
 webhookRouter.get('/', (req, res) => {
   const cfg = store.getConfig();
-  const host = req.headers.host || 'localhost:3000';
-  const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
   res.json({
     ok: true,
-    endpoint: `${proto}://${host}/api/hkia-cdp/webhook`,
+    endpoint: publicWebhookUrl(),
     method: 'POST',
     basicAuthRequired: !!cfg.webhookPass,
     expectedBody: { source_id: '<x-request-id>', status: 'ACCEPTED_FROM_CTO | REJECTED_FROM_CTO', cto_predeclaration_num: 'CTO...', cto_errors: [] },
-    note: '把此 URL 提供給 AAHK 設定為非同步回調位置；本機測試可用 Local Mock 自動回調或前端「模擬回調」。'
+    note: '把此 URL 提供給 AAHK 設定為非同步回調位置（https://portal.betata.net/api/hkia-cdp/webhook）。本機測試可用 Local Mock 自動回調或前端「模擬回調」。'
   });
 });
 

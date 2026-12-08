@@ -1,7 +1,7 @@
 // ===== HKIA CDP：Full Flow / Lite Flow 引導式測試 =====
 // 表單模式與 JSON 模式共用同一個 payload；每次輸入即時跑 CTO 預檢（window.HkiaCtoValidator）。
 import { esc, field, lintHtml, resultHtml, snippetsHtml, mountSnippets, setSnippetData, badge } from './ui.js';
-import { PRESETS, getPreset, formatUldLines, parseUldLines, uuid, buildPreDeclarationPayload, buildScreeningImagePayload } from './presets.js';
+import { PRESETS, getPreset, formatUldLines, parseUldLines, uuid, buildPreDeclarationPayload, buildScreeningImagePayload, sampleScreeningImage } from './presets.js';
 import { buildAll } from './snippets.js';
 import { fileToBase64 } from './api.js';
 
@@ -31,7 +31,7 @@ export function createFullState() {
   return {
     presetId: preset.id, mode: 'form', payload, jsonText: JSON.stringify(payload, null, 2),
     step1: null, step2: null, step3: null, query: null,
-    exportRef: '', image: null, snippetApi: '#405'
+    exportRef: '', image: sampleScreeningImage(), snippetApi: '#405'
   };
 }
 
@@ -44,8 +44,15 @@ export function createLiteState() {
   };
 }
 
-function presetOptions(active) {
-  return PRESETS.map((p) => `<option value="${esc(p.id)}" ${p.id === active ? 'selected' : ''}>${esc(p.label)}（${esc(p.api)}·${esc(p.cto)}）</option>`).join('');
+function presetOptions(active, api) {
+  const list = PRESETS.filter((preset) => !api || preset.api === api);
+  const option = (preset) => `<option value="${esc(preset.id)}" ${preset.id === active ? 'selected' : ''}>${esc(preset.label)}（${esc(preset.cto)}）</option>`;
+  const complete = list.filter((preset) => preset.complete);
+  const rest = list.filter((preset) => !preset.complete);
+  return [
+    complete.length ? `<optgroup label="完整測試樣本">${complete.map(option).join('')}</optgroup>` : '',
+    rest.length ? `<optgroup label="其他範本">${rest.map(option).join('')}</optgroup>` : ''
+  ].join('');
 }
 
 function formFields(p, options = {}) {
@@ -109,9 +116,9 @@ export function renderFull(state) {
     <div class="hkia-flow-head">
       <div>
         <h3>Full Flow：Export Order → 安檢影像 → 預報關單</h3>
-        <p class="hkia-muted">依序完成 <code>#405 → #409 → #401</code>；成功後單號會自動帶入下一步與查詢頁。</p>
+        <p class="hkia-muted">三個完整測試樣本在 <strong>MOCK</strong> 與 <strong>SIT</strong> 都能跑。依序按 <code>#405 → #409 → #401</code>；樣本已附測試安檢圖。上方色條顯示現在打到哪一個場地。</p>
       </div>
-      <label class="hkia-inline">範本 <select data-preset="full">${presetOptions(state.presetId)}</select></label>
+      <label class="hkia-inline">範本 <select data-preset="full">${presetOptions(state.presetId, '#405')}</select></label>
       ${modeSwitch(state.mode, 'full')}
       <button type="button" class="pill" data-action="full-gen-uuid">↻ 新 UUID</button>
     </div>
@@ -135,7 +142,7 @@ export function renderFull(state) {
 
     <article class="hkia-stepcard" data-step="2">
       <header><span class="hkia-step-no">②</span> <strong>#409 Upload Screening Image</strong> <span data-step-badge="2">${stepBadge(state.step2)}</span></header>
-      <p class="hkia-muted">單張 ≤ 4 MB；後端會自動做 SHA-256 + RSA 簽章（Local Mock 未設 .key 時使用臨時金鑰）。</p>
+      <p class="hkia-muted">單張 ≤ 4 MB；後端會自動做 SHA-256 + RSA 簽章（MOCK 未設 .key 時使用臨時金鑰）。完整測試樣本已放入一張測試圖，可直接送出。</p>
       <div class="hkia-upload">
         <input type="file" accept="image/*" data-image-input>
         <div class="hkia-upload-preview" data-image-preview>
@@ -279,7 +286,25 @@ function applyPreset(state, presetId) {
   state.presetId = preset.id;
   state.payload = preset.build();
   state.jsonText = JSON.stringify(state.payload, null, 2);
-  if (state.mode === 'json') return;
+  if (Object.prototype.hasOwnProperty.call(state, 'step1')) {
+    state.step1 = null;
+    state.step2 = null;
+    state.step3 = null;
+    state.query = null;
+    state.exportRef = '';
+  }
+  if (Object.prototype.hasOwnProperty.call(state, 'result415')) {
+    state.result415 = null;
+    state.result416 = null;
+    state.raRef = '';
+  }
+  if (preset.complete && Object.prototype.hasOwnProperty.call(state, 'image')) {
+    state.image = sampleScreeningImage();
+  }
+}
+
+export function loadFullSample(state, presetId) {
+  applyPreset(state, presetId);
 }
 
 function resultSlot(root, key) {
@@ -482,7 +507,7 @@ export function renderLite(state) {
         <h3>Lite Flow：Lite Pre-Declaration ＋ 刪除 MAWB</h3>
         <p class="hkia-muted">適用於已在 CTO 系統有資料、只需補送安檢摘要的情境：<code>#415</code>（Async 202）與 <code>#416</code>。</p>
       </div>
-      <label class="hkia-inline">範本 <select data-preset="lite">${presetOptions(state.presetId)}</select></label>
+      <label class="hkia-inline">範本 <select data-preset="lite">${presetOptions(state.presetId, '#415')}</select></label>
       ${modeSwitch(state.mode, 'lite')}
       <button type="button" class="pill" data-action="lite-gen-uuid">↻ 新 UUID</button>
     </div>

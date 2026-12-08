@@ -68,6 +68,21 @@ function payload(overrides) {
     /role === 'admin' \|\| role === 'staff'\) && typeof window\.setupHkiaCdpSection/.test(mainSrc));
   check('A13 auth.js 對非員工顯示鎖頭並攔截',
     /nav-hkia-cdp-lock/.test(authSrc) && /HKIA CDP 測試平台僅限內部員工使用/.test(authSrc));
+  const publicUrlSrc = fs.readFileSync(path.join(ROOT, 'public', 'js', 'hkia-cdp', 'public-url.js'), 'utf8');
+  const hkiaPageSrc = fs.readFileSync(path.join(ROOT, 'public', 'js', 'hkia-cdp.js'), 'utf8');
+  const runAllSrc = fs.readFileSync(path.join(ROOT, 'public', 'js', 'hkia-cdp', 'run-all.js'), 'utf8');
+  const runAllApis = ['#001', '#405', '#406', '#407', '#409', '#401', '#402', '#403', '#410', '#411', '#412', '#415', '#404', '#408', '#416'];
+  check('A15 一次跑完全部 API 含 15 支，且頁面有按鈕',
+    runAllApis.every((api) => runAllSrc.indexOf(`'${api}'`) !== -1)
+    && /data-action="run-all"/.test(hkiaPageSrc)
+    && /data-runall-index/.test(runAllSrc)
+    && /data-runall-detail/.test(runAllSrc)
+    && /dblclick/.test(hkiaPageSrc)
+    && !/openRunAllDetail/.test(hkiaPageSrc));
+  check('A14 CDP 頁面的 Callback 位址固定為 portal.betata.net',
+    /https:\/\/portal\.betata\.net/.test(publicUrlSrc)
+    && /PUBLIC_WEBHOOK_URL/.test(hkiaPageSrc)
+    && !/new URL\('\/api\/hkia-cdp\/webhook', window\.location/.test(hkiaPageSrc));
 
   // ---- B. CTO 預檢 ----
   check('B1 AAT 合法 payload → 無錯誤', Validator.validate(payload(), { api: '#405' }).ok);
@@ -126,6 +141,13 @@ function payload(overrides) {
   // ---- D. 範本 / 錯誤碼 / 片段 ----
   const presets = await import(pathToFileURL(path.join(ROOT, 'public', 'js', 'hkia-cdp', 'presets.js')).href);
   check('D1 內建 8 個測試範本', presets.PRESETS.length === 8, String(presets.PRESETS.length));
+  const samples = presets.COMPLETE_SAMPLES || [];
+  check('D1b 三個完整測試樣本＝AAT / CPSL / HACTL',
+    samples.length === 3 && samples.map((preset) => preset.cto).join(',') === 'AAT,CPSL,HACTL'
+    && samples.every((preset) => preset.complete && preset.api === '#405'));
+  check('D1c 完整樣本附帶可送出的測試安檢圖',
+    typeof presets.sampleScreeningImage === 'function'
+    && String(presets.sampleScreeningImage().base64).indexOf('iVBOR') === 0);
   const presetFailures = [];
   presets.PRESETS.forEach((preset) => {
     const built = preset.build();

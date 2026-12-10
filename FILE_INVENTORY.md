@@ -2,45 +2,7 @@
 
 > ⚠️ 本檔案由 `scripts/sync-project-state.js` 自動產生，**請勿手動編輯**。
 > 更新方式：執行 `npm run sync`。
-> 最後更新：2026/12/10 上午11:49:08
-
-## 🔄 Git 變更狀態
-
-```
-M .gitignore
-M CLAUDE.md
-M FILE_INVENTORY.md
-M PROJECT_MAP.md
-M WORKSPACE_STATE.md
-M data/templates/shipper-role-summary-2026.xlsx
-M data/templates/sli-eli-fieldmap.default.json
-M data/templates/sli-eli-fieldmap.json
-M package.json
-M public/css/sli-eli-layout.css
-M public/css/xls-booking.css
-M public/index.html
-M public/js/sli-eli-layout-editor.js
-M public/js/utils/api.js
-M public/js/xls-booking-standard.js
-M public/js/xls-booking-workflow.js
-M routes/xls-booking-helpers.js
-M routes/xls-booking-layout.js
-M routes/xls-booking.js
-M scripts/build-sli-eli-blank.py
-M scripts/sli-eli-overlay.js
-M scripts/test-sli-eli-layout.js
-M scripts/xls-sli-eli.js
-M scripts/xls-utils.js
-M scripts/xls-workflow.js
-M server.js
-?? lib/
-?? public/js/utils/xls-merge-cells.js
-?? scripts/autostart/
-?? scripts/test-api-retry.js
-?? scripts/test-restart-guard.js
-?? scripts/test-xls-flight-date.js
-?? scripts/test-xls-merged-mawb.js
-```
+> 最後更新：2026/12/10 下午12:39:12
 
 ## 📁 檔案清單（共 338 個檔案）
 
@@ -181,7 +143,7 @@ M server.js
 
 ### data/test-xls-merged-mawb
 
-- `data/test-xls-merged-mawb/report-copy.xlsx`（728.9 KB）
+- `data/test-xls-merged-mawb/report-copy.xlsx`（730.5 KB）
 - `data/test-xls-merged-mawb/synthetic-merged.xlsx`（6.6 KB）
 
 ### data/test-xls-skip-no-cnee

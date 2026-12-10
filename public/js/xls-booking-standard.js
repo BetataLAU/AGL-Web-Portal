@@ -14,6 +14,36 @@ let xlsStdRangeAnchor = null;
 // 標準化資料會快取（f._stdCache）；勾選切換時僅「同步重繪」，不再重新打 API，
 // 避免每次 re-render 都有網路延遲，造成「勾選沒反應／連點兩下又跳回原狀」。
 
+/** fieldMap 裡 MAWB# 是第幾欄（1-based；沒有指派回 0） */
+function xlsMawbColumnOf(fieldMap) {
+  for (const [ci, type] of Object.entries(fieldMap || {})) {
+    if (type === 'mawb') return Number(ci) + 1;
+  }
+  return 0;
+}
+
+/**
+ * ② 預覽的「合併儲存格」資訊（MAWB# 跨多列 = 同一票貨），供 ③／④ 合併件數／重量。
+ * 只有「列數與抓取時一致」才可信：② 插入／刪除列後 rowNumbers 會對不上 → 直接回 undefined
+ * （安全退化為「不合併」，絕不會把不同票的件數加在一起）。
+ * @returns {{merges: (string[]|undefined), rowNumbers: (number[]|undefined)}}
+ */
+function xlsMergeDefForFile(fileIndex) {
+  const f = xlsState.files[fileIndex];
+  if (!f) return { merges: undefined, rowNumbers: undefined };
+  // ② 已開過 → 用（可能被編輯過的）lastPreview；否則用 ③ 自己抓回來的 _mergeInfo
+  const info = (f.lastPreview && Array.isArray(f.lastPreview.merges)) ? f.lastPreview : (f._mergeInfo || null);
+  if (!info || !Array.isArray(info.merges) || !info.merges.length) {
+    return { merges: undefined, rowNumbers: undefined };
+  }
+  const rowNumbers = Array.isArray(info.rowNumbers) ? info.rowNumbers : null;
+  const rowCount = Array.isArray(info.rows) ? info.rows.length : Number(info.rowCount);
+  if (!rowNumbers || !Number.isFinite(rowCount) || rowNumbers.length !== rowCount) {
+    return { merges: undefined, rowNumbers: undefined }; // 列數變過（② 增刪列）→ 不用
+  }
+  return { merges: info.merges, rowNumbers };
+}
+
 async function xlsEnsureStandardized(fileIndex) {
   const f = xlsState.files[fileIndex];
   if (!f) return null;
@@ -36,15 +66,26 @@ async function xlsEnsureStandardized(fileIndex) {
   } else {
     const res = await apiFetch(`/api/xls-booking/preview/${xlsState.uploadId}/${f.id}/${sheetIndex}`);
     rows = res.rows;
+    // 沒開過 ② 也要拿到合併資訊（③ 要在畫面就把 128 + 38 合成 166）；④ 執行前若仍沒有 ②，
+    // 後端會自己讀原檔的合併範圍，這份只是給 ③ 顯示用。
+    f._mergeInfo = {
+      merges: Array.isArray(res.merges) ? res.merges : [],
+      rowNumbers: Array.isArray(res.rowNumbers) ? res.rowNumbers : null,
+      rowCount: rows.length,
+    };
   }
 
   // 取得 CNEE 對照區比對結果（自動抽取 + DEST/REMARK 比對，後端為單一事實來源）。
   // 必須帶入 cneeOverrides，與 ④ 執行時看到的結果一致（否則 ③ 會顯示原檔 CNEE）。
   // editedRows 只在 ②「真正編輯過」才帶：若只是開過預覽就把整張表（最多 100 列 x 100 欄、
   // 且菜鳥/QR 檔含超長文字格）送回，body 會超過伺服器 JSON 上限而 413，導致 CNEE 全數誤判為缺。
+  // merges／rowNumbers 同理：後端讀不到被編輯過的合併範圍，只能靠前端帶回。
+  const mergeInfo = xlsMergeDefForFile(fileIndex);
   const cneeDef = {
     ...def,
     editedRows: f.previewEdited && f.lastPreview ? f.lastPreview.rows : undefined,
+    merges: f.previewEdited ? mergeInfo.merges : undefined,
+    rowNumbers: f.previewEdited ? mergeInfo.rowNumbers : undefined,
     cneeOverrides: xlsState.cneeOverrides[fileIndex] || {},
     fieldOverrides: xlsState.fieldOverrides[fileIndex] || {},
   };
@@ -85,11 +126,15 @@ async function xlsEnsureStandardized(fileIndex) {
 
   // 標準化列（僅包含有 MAWB 的列）
   const fieldOverrides = xlsState.fieldOverrides[fileIndex] || {};
-  const standardized = [];
-  rows.slice(firstDataRow - 1).forEach((row) => {
+  let standardized = [];
+  rows.slice(firstDataRow - 1).forEach((row, offset) => {
     const mawb = extract(row, 'mawb');
     if (!mawb) return;
     const rec = { mawbKey: xlsNormMawb(mawb) };
+    // 來源列號（合併儲存格判定用；rows 可能被 ExcelJS 略過空白列 → 用 rowNumbers 對回真正的列號）
+    rec._row = (mergeInfo.rowNumbers && mergeInfo.rowNumbers.length === rows.length)
+      ? mergeInfo.rowNumbers[firstDataRow - 1 + offset]
+      : firstDataRow + offset;
     assignedTypes.forEach((t) => {
       rec[t.value] = xlsCellDisplay(extract(row, t.value));
     });
@@ -113,6 +158,20 @@ async function xlsEnsureStandardized(fileIndex) {
     if (over) rec.cnee = over;
     standardized.push(rec);
   });
+
+  // 合併儲存格（MAWB# 跨多列 = 同一票貨）：件數／重量相加
+  // （實測 157-96648882：MAWB# 兩格被合併，128 + 38 件 → 原本只算到 128）。
+  // 與後端 standardizeRows 共用同一支純函式，③ 看到的就是 ④ 會產生的。
+  const mawbCol = xlsMawbColumnOf(def.fieldMap);
+  if (mawbCol && typeof XlsMergeCells === 'object' && XlsMergeCells) {
+    standardized = XlsMergeCells.combineMergedRows(standardized, {
+      merges: mergeInfo.merges,
+      rowNumbers: mergeInfo.rowNumbers,
+      rows,
+      mawbCol,
+      normalizeMawb: xlsNormMawb,
+    });
+  }
 
   // 校正勾選狀態：移除已不存在的 mawbKey、新出現的 MAWB 預設勾選。
   // （防止拖入新檔案／欄位定義變更後沿用上一輪的舊勾選，導致全選 checkbox「按不到」）
@@ -306,6 +365,7 @@ function xlsRenderStandardized(fileIndex) {
   const colWidths = cols.map((c) => xlsStdColWidth(c.key));
   const tableWidth = colWidths.reduce((sum, w) => sum + w, 0);
   const missingCnee = standardized.filter((r) => !r.cnee).length;
+  const mergedCount = standardized.filter((r) => Number(r.mergedRows) > 1).length;
   // 可雙擊修改的欄位標籤（MAWB# 一定有；DEST／航班號 有指派才列出）
   const editableLabels = ['MAWB#'].concat(
     assignedTypes.filter((t) => t.value === 'dest' || t.value === 'flight').map((t) => t.label)
@@ -315,6 +375,7 @@ function xlsRenderStandardized(fileIndex) {
     <h4>標準化結果預覽（${xlsEscapeHtml(f.originalName)}）</h4>
     <p class="xls-standardized-count">☑ 已勾選 <b>${selectedCount}</b> / ${total} 筆（有勾選的才會執行）${missingCnee ? ` &nbsp;🔴 <b>${missingCnee}</b> 筆缺 CNEE（執行時<b>不會製作</b>）<button type="button" class="pill xls-jump-cnee" onclick="xlsJumpFirstMissingCnee(${fileIndex})">📍 跳至第一筆</button>` : ''}</p>
     <p class="xls-preview-note">⇧ 按住 <b>Shift</b> 點選勾選框可「整段勾選／取消」（例：先勾第 1 列，再按住 Shift 勾第 4 列 → 第 1～4 列全勾）</p>
+    ${mergedCount ? `<p class="xls-preview-note">🔗 <b>${mergedCount}</b> 筆的 MAWB# 是<b>合併儲存格</b>（一票多行）→ 件數／重量已自動<b>相加</b>成一筆（例：128 + 38 = 166）</p>` : ''}
     ${missingCnee ? '<p class="xls-preview-note">🚫 缺 CNEE 的列執行時會直接跳過（不會產生 SLI／ELI／Report）；請先點擊該列紅色 CNEE 格補值。</p>' : ''}
     <p class="xls-preview-note">${cneeHint}</p>
     <p class="xls-preview-note">✏️ 雙擊 <b>${xlsEscapeHtml(editableLabels.join('／'))}</b> 可修改內容（Enter 儲存／Esc 取消；會同步到 ④ 執行，不需重新上傳）</p>
@@ -356,7 +417,7 @@ function xlsRenderStandardized(fileIndex) {
                   <input type="checkbox" data-mawb="${xlsEscapeHtml(r.mawbKey)}" ${isSel ? 'checked' : ''} onclick="xlsToggleRow(event, ${fileIndex}, '${xlsEscapeHtml(r.mawbKey)}')" />
                 </label>
               </td>
-              <td class="xls-std-editable${mawbMissing ? ' xls-required-missing' : ''}" title="${mawbMissing ? '🔴 缺少 MAWB#（此列已勾選，執行時將被略過）；' : ''}雙擊編輯 MAWB#" ondblclick="xlsEditStandardField(event, ${fileIndex}, '${xlsEscapeHtml(r.mawbKey)}', 'mawb')">${xlsEscapeHtml(r.mawb || '')}</td>
+              <td class="xls-std-editable${mawbMissing ? ' xls-required-missing' : ''}" title="${Number(r.mergedRows) > 1 ? `🔗 此列由 ${Number(r.mergedRows)} 行合併（MAWB# 是合併儲存格；件數／重量已相加）；` : ''}${mawbMissing ? '🔴 缺少 MAWB#（此列已勾選，執行時將被略過）；' : ''}雙擊編輯 MAWB#" ondblclick="xlsEditStandardField(event, ${fileIndex}, '${xlsEscapeHtml(r.mawbKey)}', 'mawb')">${xlsEscapeHtml(r.mawb || '')}${Number(r.mergedRows) > 1 ? ` <span class="xls-merged-badge" title="MAWB# 是合併儲存格：件數／重量已相加">🔗${Number(r.mergedRows)}</span>` : ''}</td>
               <td class="xls-cnee-cell${cneeMissing ? ' xls-cnee-missing' : ''}${isSel && cneeMissing ? ' xls-missing-pulse' : ''}" title="${r.cnee ? '點擊編輯 CNEE' : '🔴 無 CNEE（執行時不會製作）— 點擊填入'}" onclick="xlsEditCnee(event, ${fileIndex}, '${xlsEscapeHtml(r.mawbKey)}')">
                 ${r.cnee ? xlsEscapeHtml(r.cnee.length > 30 ? r.cnee.slice(0, 30) + '…' : r.cnee) : '🔴 無 CNEE（點擊填入）'}
               </td>

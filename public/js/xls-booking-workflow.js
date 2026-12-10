@@ -47,10 +47,18 @@ async function runXlsWorkflow() {
     // + MAWB#／DEST／航班號 手動修改（fieldOverrides）帶入 defs
     const bodyDefs = xlsState.defs.map((d) => {
       const df = xlsState.files[d.fileIndex];
+      const editedRows = df && df.previewEdited && df.lastPreview ? df.lastPreview.rows : undefined;
+      // ② 預覽編輯過 → 後端讀不到原檔的合併範圍，必須由前端帶回
+      // （MAWB# 合併儲存格 = 同一票貨，件數／重量要相加）；列數不符時 xlsMergeDefForFile 會回 undefined。
+      const mergeInfo = editedRows && typeof xlsMergeDefForFile === 'function'
+        ? xlsMergeDefForFile(d.fileIndex)
+        : { merges: undefined, rowNumbers: undefined };
       return {
         ...d,
         selectedMawbs: xlsState.selections[d.fileIndex] ? Array.from(xlsState.selections[d.fileIndex].selected) : [],
-        editedRows: df && df.previewEdited && df.lastPreview ? df.lastPreview.rows : undefined,
+        editedRows,
+        merges: mergeInfo.merges,
+        rowNumbers: mergeInfo.rowNumbers,
         cneeOverrides: xlsState.cneeOverrides[d.fileIndex] || {},
         fieldOverrides: xlsState.fieldOverrides[d.fileIndex] || {},
       };
@@ -89,6 +97,11 @@ async function runXlsWorkflow() {
       if (st.status === 'error') {
         finished = true;
         throw new Error(st.error || '執行失敗');
+      }
+      // 伺服器重啟 / 更新造成的中斷（工作只存在伺服器記憶體）→ 明確告知，不要讓進度條卡死
+      if (st.status === 'interrupted') {
+        finished = true;
+        throw new Error(st.message || '伺服器重新啟動，這個工作中斷了，請重新按「執行產生」。上傳的檔案不用重傳。');
       }
       if (st.status === 'cancelled') { finished = true; cancelled = true; }
     }

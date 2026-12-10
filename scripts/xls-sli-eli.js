@@ -12,7 +12,7 @@ const execFileAsync = promisify(execFile);
 const ExcelJS = require('exceljs');
 const archiver = require('archiver');
 const { PDFDocument } = require('pdf-lib');
-const { flightCompany } = require('./xls-utils');
+const { flightCompany, docFlightDate } = require('./xls-utils');
 
 // ===== Python 直譯器解析 =====
 // Railway/Linux 容器常只有 python3（或 python symlink 未建立）；Windows 本地則慣用 python。
@@ -101,7 +101,8 @@ async function makeSli(templatePath, rec, outPath) {
   ws.getCell('D25').value = rec.flight ? flightCompany(rec.flight) : '';
   ws.getCell('D27').value = rec.dest || '';
   ws.getCell('D9').value = rec.cnee || '';
-  ws.getCell('D72').value = rec.flightDate || new Date();
+  // 文件上的航班日期＝實際航班日期 − 1 天（與疊字引擎／主流程同一份規則）
+  ws.getCell('D72').value = docFlightDate(rec.flightDate) || docFlightDate(new Date());
 
   await wb.xlsx.writeFile(outPath);
 }
@@ -119,7 +120,7 @@ async function makeEli(templatePath, rec, outPath) {
   ws.getCell('P11').value = rec.dest || '';       // Destination
   ws.getCell('M16').value = rec.cnee || '';       // Consignee Name/Address
   ws.getCell('N21').value = rec.cneeTel || '';    // Consignee Contact Number
-  ws.getCell('N57').value = rec.flightDate || new Date();  // Date
+  ws.getCell('N57').value = docFlightDate(rec.flightDate) || docFlightDate(new Date());  // Date（−1 天）
 
   await wb.xlsx.writeFile(outPath);
 }

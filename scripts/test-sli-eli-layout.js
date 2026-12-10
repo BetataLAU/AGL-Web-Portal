@@ -80,7 +80,7 @@ async function main() {
     const cfg = await req('GET', '/api/xls-booking/layout');
     const fm = cfg.data.fieldmap || {};
     check('GET /layout 回傳 200', cfg.status === 200);
-    check('fieldmap 有 10 個欄位', Array.isArray(fm.fields) && fm.fields.length === 10, `fields=${(fm.fields || []).length}`);
+    check('fieldmap 有 12 個欄位', Array.isArray(fm.fields) && fm.fields.length === 12, `fields=${(fm.fields || []).length}`);
     check('有 2 頁（SLI / ELI）', Array.isArray(fm.pages) && fm.pages.length === 2, (fm.pages || []).map((p) => p.label).join('/'));
     check('admin 可編輯（canEdit）', cfg.data.canEdit === true, `role=${cfg.data.role}`);
     check('baseline 模型（Arial 行盒）', !!cfg.data.baselineModel && cfg.data.baselineModel.ascentEm > 0.9, JSON.stringify(cfg.data.baselineModel));

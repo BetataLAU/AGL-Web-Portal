@@ -2,59 +2,90 @@
 
 > ⚠️ 本檔案由 `scripts/sync-project-state.js` 自動產生，**請勿手動編輯**。
 > 更新方式：執行 `npm run sync`。
-> 最後更新：2026/12/9 上午1:28:48
+> 最後更新：2026/12/10 上午11:49:08
 
 ## 🔄 Git 變更狀態
 
 ```
+M .gitignore
 M CLAUDE.md
 M FILE_INVENTORY.md
 M PROJECT_MAP.md
 M WORKSPACE_STATE.md
-M db/database.js
+M data/templates/shipper-role-summary-2026.xlsx
+M data/templates/sli-eli-fieldmap.default.json
+M data/templates/sli-eli-fieldmap.json
+M package.json
+M public/css/sli-eli-layout.css
+M public/css/xls-booking.css
 M public/index.html
-M public/js/loadsim.js
-M public/js/loadsim/drag.js
-M public/js/loadsim/geometry.js
-M public/js/loadsim/plans.js
-M public/js/loadsim/render.js
-M public/js/loadsim/render3d.js
-M public/js/loadsim/state.js
-M public/js/loadsim/weight.js
-M routes/loadsim.js
-M scripts/test-loadsim-api.js
-M scripts/test-loadsim-frontend.js
-M scripts/test-loadsim-plans.js
+M public/js/sli-eli-layout-editor.js
+M public/js/utils/api.js
+M public/js/xls-booking-standard.js
+M public/js/xls-booking-workflow.js
+M routes/xls-booking-helpers.js
+M routes/xls-booking-layout.js
+M routes/xls-booking.js
+M scripts/build-sli-eli-blank.py
+M scripts/sli-eli-overlay.js
+M scripts/test-sli-eli-layout.js
+M scripts/xls-sli-eli.js
+M scripts/xls-utils.js
+M scripts/xls-workflow.js
+M server.js
+?? lib/
+?? public/js/utils/xls-merge-cells.js
+?? scripts/autostart/
+?? scripts/test-api-retry.js
+?? scripts/test-restart-guard.js
+?? scripts/test-xls-flight-date.js
+?? scripts/test-xls-merged-mawb.js
 ```
 
-## 📁 檔案清單（共 302 個檔案）
+## 📁 檔案清單（共 338 個檔案）
 
 ### (根目錄)
 
 - `.clineignore`（461 B）
 - `.dockerignore`（223 B）
 - `.gitattributes`（316 B）
-- `.gitignore`（1.2 KB）
-- `CLAUDE.md`（160.7 KB）
+- `.gitignore`（1.3 KB）
+- `CLAUDE.md`（179.4 KB）
 - `Dockerfile`（1.3 KB）
-- `PROJECT_MAP.md`（55.4 KB）
+- `PROJECT_MAP.md`（58.6 KB）
 - `README.md`（27.8 KB）
-- `WORKSPACE_STATE.md`（195.4 KB）
+- `WORKSPACE_STATE.md`（214.8 KB）
 - `database.db-shm`（32.0 KB）
-- `database.db-wal`（865.1 KB）
+- `database.db-wal`（4031.5 KB）
 - `hkia_cdp_testing_site_prd.md`（17.6 KB）
-- `package.json`（2.5 KB）
-- `server.js`（9.0 KB）
+- `package.json`（3.6 KB）
+- `server.js`（20.0 KB）
+
+### data
+
+- `data/test-loadsim-1796752741539.db-shm`（32.0 KB）
+- `data/test-loadsim-1796752741539.db-wal`（269.6 KB）
+- `data/test-loadsim-1796753313274.db-shm`（32.0 KB）
+- `data/test-loadsim-1796753313274.db-wal`（269.6 KB）
 
 ### data/templates
 
 - `data/templates/cainiao-sli-eli-template.xlsm`（214.7 KB）
 - `data/templates/cainiao-sli-eli-template.xlsx`（93.7 KB）
-- `data/templates/shipper-role-summary-2026.xlsx`（723.2 KB）
+- `data/templates/shipper-role-summary-2026.xlsx`（730.5 KB）
 - `data/templates/sli-eli-blank-meta.json`（1.2 KB）
 - `data/templates/sli-eli-blank.pdf`（114.0 KB）
-- `data/templates/sli-eli-fieldmap.default.json`（13.7 KB）
-- `data/templates/sli-eli-fieldmap.json`（13.7 KB）
+- `data/templates/sli-eli-fieldmap.default.json`（15.8 KB）
+- `data/templates/sli-eli-fieldmap.json`（15.2 KB）
+
+### data/test-a4-integration
+
+- `data/test-a4-integration/report-copy.xlsx`（747.8 KB）
+- `data/test-a4-integration/synthetic.xlsx`（6.6 KB）
+
+### data/test-charset/mine
+
+- `data/test-charset/mine/160-15102743.pdf`（123.8 KB）
 
 ### data/test-p2
 
@@ -117,10 +148,51 @@ M scripts/test-loadsim-plans.js
 - `data/test-p3/ref-065-49876385.pdf`（536.5 KB）
 - `data/test-p3/try-customname.js`（1.6 KB）
 
+### data/test-p3-overlay
+
+- `data/test-p3-overlay/jobs.json`（730 B）
+
+### data/test-p3-overlay/mine
+
+- `data/test-p3-overlay/mine/160-15102732.pdf`（116.1 KB）
+- `data/test-p3-overlay/mine/160-15102733.pdf`（116.1 KB）
+- `data/test-p3-overlay/mine/160-15102734.pdf`（116.1 KB）
+
+### data/test-p3-overlay/ref
+
+- `data/test-p3-overlay/ref/160-15102732.pdf`（122.1 KB）
+- `data/test-p3-overlay/ref/160-15102733.pdf`（122.1 KB）
+- `data/test-p3-overlay/ref/160-15102734.pdf`（122.1 KB）
+
+### data/test-p4-engine-cjk
+
+- `data/test-p4-engine-cjk/report-copy.xlsx`（747.8 KB）
+- `data/test-p4-engine-cjk/synthetic-mixed.xlsx`（6.7 KB）
+
+### data/test-p4-engine-mixed
+
+- `data/test-p4-engine-mixed/report-copy.xlsx`（747.8 KB）
+- `data/test-p4-engine-mixed/synthetic-mixed.xlsx`（6.7 KB）
+
+### data/test-p4-engine-nobackground
+
+- `data/test-p4-engine-nobackground/report-copy.xlsx`（747.8 KB）
+- `data/test-p4-engine-nobackground/synthetic-mixed.xlsx`（6.7 KB）
+
+### data/test-xls-merged-mawb
+
+- `data/test-xls-merged-mawb/report-copy.xlsx`（728.9 KB）
+- `data/test-xls-merged-mawb/synthetic-merged.xlsx`（6.6 KB）
+
+### data/test-xls-skip-no-cnee
+
+- `data/test-xls-skip-no-cnee/report-copy.xlsx`（747.8 KB）
+- `data/test-xls-skip-no-cnee/synthetic-no-cnee.xlsx`（6.7 KB）
+
 ### db
 
 - `db/database.js`（25.8 KB）
-- `db/db-dump.sql`（272.5 KB）
+- `db/db-dump.sql`（279.3 KB）
 
 ### docs
 
@@ -136,9 +208,14 @@ M scripts/test-loadsim-plans.js
 - `docs/design/xls-pdf-parallel-prd.md`（19.0 KB）
 - `docs/design/xls-sli-eli-overlay-prd.md`（65.4 KB）
 
+### lib
+
+- `lib/job-store.js`（3.6 KB）
+- `lib/restart-guard.js`（8.0 KB）
+
 ### public
 
-- `public/index.html`（40.6 KB）
+- `public/index.html`（41.0 KB）
 - `public/login.html`（22.0 KB）
 - `public/sli-eli-layout.html`（8.9 KB）
 - `public/users.html`（49.2 KB）
@@ -152,12 +229,12 @@ M scripts/test-loadsim-plans.js
 - `public/css/hkia-cdp.css`（19.9 KB）
 - `public/css/layout.css`（19.6 KB）
 - `public/css/loading-plan.css`（29.3 KB）
-- `public/css/loadsim.css`（34.8 KB）
+- `public/css/loadsim.css`（35.7 KB）
 - `public/css/orders.css`（33.7 KB）
-- `public/css/sli-eli-layout.css`（9.4 KB）
+- `public/css/sli-eli-layout.css`（9.6 KB）
 - `public/css/topbar.css`（14.2 KB）
 - `public/css/uld-weight.css`（75.1 KB）
-- `public/css/xls-booking.css`（22.0 KB）
+- `public/css/xls-booking.css`（22.4 KB）
 
 ### public/css/utils
 
@@ -175,11 +252,11 @@ M scripts/test-loadsim-plans.js
 - `public/js/dbviewer.js`（42.7 KB）
 - `public/js/hkia-cdp.js`（35.4 KB）
 - `public/js/loading-plan.js`（955 B）
-- `public/js/loadsim.js`（103.5 KB）
+- `public/js/loadsim.js`（109.2 KB）
 - `public/js/main.js`（14.8 KB）
 - `public/js/orders.js`（418 B）
 - `public/js/skills.js`（1.0 KB）
-- `public/js/sli-eli-layout-editor.js`（16.9 KB）
+- `public/js/sli-eli-layout-editor.js`（17.2 KB）
 - `public/js/sli-eli-layout-main.js`（10.9 KB）
 - `public/js/sli-eli-layout-state.js`（10.7 KB）
 - `public/js/theme.js`（5.2 KB）
@@ -188,10 +265,10 @@ M scripts/test-loadsim-plans.js
 - `public/js/xls-booking-assign.js`（3.0 KB）
 - `public/js/xls-booking-grid.js`（8.6 KB）
 - `public/js/xls-booking-preview.js`（19.3 KB）
-- `public/js/xls-booking-standard.js`（28.7 KB）
+- `public/js/xls-booking-standard.js`（32.4 KB）
 - `public/js/xls-booking-state.js`（7.9 KB）
 - `public/js/xls-booking-upload.js`（2.6 KB）
-- `public/js/xls-booking-workflow.js`（13.9 KB）
+- `public/js/xls-booking-workflow.js`（14.7 KB）
 
 ### public/js/hkia-cdp
 
@@ -228,13 +305,13 @@ M scripts/test-loadsim-plans.js
 
 - `public/js/loadsim/autoplace.js`（2.9 KB）
 - `public/js/loadsim/colors.js`（2.0 KB）
-- `public/js/loadsim/drag.js`（33.5 KB）
-- `public/js/loadsim/geometry.js`（31.2 KB）
+- `public/js/loadsim/drag.js`（33.8 KB）
+- `public/js/loadsim/geometry.js`（32.3 KB）
 - `public/js/loadsim/plans.js`（15.0 KB）
 - `public/js/loadsim/render.js`（33.4 KB）
 - `public/js/loadsim/render3d.js`（48.7 KB）
 - `public/js/loadsim/settle.js`（3.1 KB）
-- `public/js/loadsim/state.js`（28.0 KB）
+- `public/js/loadsim/state.js`（32.1 KB）
 - `public/js/loadsim/uld-specs.js`（27.3 KB）
 - `public/js/loadsim/units.js`（2.9 KB）
 - `public/js/loadsim/weight.js`（4.3 KB）
@@ -275,7 +352,7 @@ M scripts/test-loadsim-plans.js
 
 ### public/js/utils
 
-- `public/js/utils/api.js`（2.1 KB）
+- `public/js/utils/api.js`（5.5 KB）
 - `public/js/utils/autocomplete.js`（4.2 KB）
 - `public/js/utils/cbm-calculator.js`（7.5 KB）
 - `public/js/utils/clipboard-utils.js`（1.5 KB）
@@ -284,6 +361,7 @@ M scripts/test-loadsim-plans.js
 - `public/js/utils/mawb-utils.js`（2.3 KB）
 - `public/js/utils/modal.js`（3.5 KB）
 - `public/js/utils/time-picker.js`（4.6 KB）
+- `public/js/utils/xls-merge-cells.js`（11.6 KB）
 
 ### routes
 
@@ -292,9 +370,9 @@ M scripts/test-loadsim-plans.js
 - `routes/loadsim.js`（11.6 KB）
 - `routes/skills.js`（377 B）
 - `routes/uld-weight.js`（71.9 KB）
-- `routes/xls-booking-helpers.js`（5.6 KB）
-- `routes/xls-booking-layout.js`（23.8 KB）
-- `routes/xls-booking.js`（15.3 KB）
+- `routes/xls-booking-helpers.js`（6.3 KB）
+- `routes/xls-booking-layout.js`（24.1 KB）
+- `routes/xls-booking.js`（20.9 KB）
 
 ### routes/auth
 
@@ -329,7 +407,7 @@ M scripts/test-loadsim-plans.js
 
 - `scripts/analyze-xls.py`（1.7 KB）
 - `scripts/bench-uld-weight-calc.js`（6.7 KB）
-- `scripts/build-sli-eli-blank.py`（41.5 KB）
+- `scripts/build-sli-eli-blank.py`（44.4 KB）
 - `scripts/db-export.js`（6.7 KB）
 - `scripts/db-import.js`（5.3 KB）
 - `scripts/excel-to-pdf.py`（1.8 KB）
@@ -346,9 +424,10 @@ M scripts/test-loadsim-plans.js
 - `scripts/sli-eli-diff.py`（5.3 KB）
 - `scripts/sli-eli-font-optimize.py`（18.8 KB）
 - `scripts/sli-eli-generate.py`（15.2 KB）
-- `scripts/sli-eli-overlay.js`（41.5 KB）
+- `scripts/sli-eli-overlay.js`（44.0 KB）
 - `scripts/sync-project-state.js`（6.4 KB）
 - `scripts/test-a4-integration.js`（4.5 KB）
+- `scripts/test-api-retry.js`（8.4 KB）
 - `scripts/test-auth.js`（3.1 KB）
 - `scripts/test-customer-isolation.js`（7.0 KB）
 - `scripts/test-db-snapshot.js`（4.5 KB）
@@ -365,7 +444,7 @@ M scripts/test-loadsim-plans.js
 - `scripts/test-loading-plan-paste.js`（5.9 KB）
 - `scripts/test-loading-plan-suggest.js`（7.6 KB）
 - `scripts/test-loadsim-api.js`（14.5 KB）
-- `scripts/test-loadsim-frontend.js`（114.3 KB）
+- `scripts/test-loadsim-frontend.js`（125.9 KB）
 - `scripts/test-loadsim-geometry.js`（38.7 KB）
 - `scripts/test-loadsim-plans.js`（27.3 KB）
 - `scripts/test-login-lockout.js`（3.4 KB）
@@ -374,6 +453,7 @@ M scripts/test-loadsim-plans.js
 - `scripts/test-nav-order.js`（4.3 KB）
 - `scripts/test-p4-engine.js`（9.5 KB）
 - `scripts/test-password-reset.js`（20.7 KB）
+- `scripts/test-restart-guard.js`（12.2 KB）
 - `scripts/test-sli-eli-charset.js`（17.1 KB）
 - `scripts/test-sli-eli-layout-frontend.js`（9.7 KB）
 - `scripts/test-sli-eli-layout.js`（9.8 KB）
@@ -386,6 +466,8 @@ M scripts/test-loadsim-plans.js
 - `scripts/test-uld-weight-mawb.js`（5.2 KB）
 - `scripts/test-uld-weight-rcl.js`（6.8 KB）
 - `scripts/test-users-email-nav.js`（12.6 KB）
+- `scripts/test-xls-flight-date.js`（9.1 KB）
+- `scripts/test-xls-merged-mawb.js`（13.3 KB）
 - `scripts/test-xls-preview-formula.js`（6.7 KB）
 - `scripts/test-xls-preview-head.js`（7.3 KB）
 - `scripts/test-xls-skip-no-cnee.js`（8.1 KB）
@@ -399,7 +481,15 @@ M scripts/test-loadsim-plans.js
 - `scripts/xls-cnee.js`（4.5 KB）
 - `scripts/xls-exceljs-guard.js`（3.4 KB）
 - `scripts/xls-report.js`（8.9 KB）
-- `scripts/xls-sli-eli.js`（11.9 KB）
-- `scripts/xls-utils.js`（9.2 KB）
-- `scripts/xls-workflow.js`（43.2 KB）
+- `scripts/xls-sli-eli.js`（12.1 KB）
+- `scripts/xls-utils.js`（13.3 KB）
+- `scripts/xls-workflow.js`（46.3 KB）
+
+### scripts/autostart
+
+- `scripts/autostart/install-autostart.ps1`（9.2 KB）
+- `scripts/autostart/restart-server.ps1`（8.4 KB）
+- `scripts/autostart/start-server.ps1`（7.1 KB）
+- `scripts/autostart/status-autostart.ps1`（5.1 KB）
+- `scripts/autostart/uninstall-autostart.ps1`（1.9 KB）
 

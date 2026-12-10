@@ -484,6 +484,21 @@ body.xls-col-resizing * {
   color: var(--text-main, inherit);
 }
 
+/* ③ 標準化預覽：MAWB# 是合併儲存格（一票多行）→ 件數／重量已相加的標記 */
+.xls-merged-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  background: rgba(56, 189, 248, 0.16);
+  color: #0369a1;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
 /* ③ 標準化預覽：CNEE 欄（自動對照 + 點擊補值） */
 /* 寬度由 colgroup（可拖曳）決定，這裡不再設 min-width，否則欄寬拉不窄 */
 .xls-cnee-col {

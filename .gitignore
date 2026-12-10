@@ -36,3 +36,6 @@ data/test-*
 
 # 研究抓取輸出（可再生成，不進 repo；見 docs/README.md）
 docs/research/*-latest.txt
+
+# 開機自動啟動（scripts/autostart）的執行期 log
+data/logs/

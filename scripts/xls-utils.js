@@ -133,6 +133,32 @@ function excelSerialToDate(serial) {
   return isNaN(d.getTime()) ? null : d;
 }
 
+/**
+ * SLI「Number and Type of Package」要顯示的件數字串（無件數 → ''）。
+ * 規則：取整數、必須 > 0；Excel 引擎與疊字引擎共用同一份，兩邊輸出一字不差。
+ */
+function formatSliPcs(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const rounded = Math.round(n);
+  if (rounded <= 0) return ''; // 例 0.4 → 取整後為 0，視為「沒有件數」，沿用模板原句
+  return String(rounded);
+}
+
+/**
+ * SLI「Gross Weight」要顯示的字符串（無重量 → ''）。
+ * 規則：**無條件捨去小數（truncate，不四捨五入）**，顯示固定一位小數 → `48.0 KG`、`1234.0 KG`。
+ * 例：48 → `48.0 KG`、48.9 → `48.0 KG`、250.9 → `250.0 KG`（2026-12-09 使用者指定：不要 round off）。
+ * 由呼叫端以「字串」寫入儲存格，避免兩個引擎（Excel／疊字）顯示不同。
+ */
+function formatSliWeightKg(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const truncated = Math.trunc(n);
+  if (truncated <= 0) return ''; // 例 0.4 → 取整後為 0，視為「沒有重量」，沿用模板原句
+  return `${truncated.toFixed(1)} KG`;
+}
+
 /** 格式化日為 DDMMM（如 03AUG） */
 function formatDdmmyyyy(d) {
   const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -142,6 +168,58 @@ function formatDdmmyyyy(d) {
 /** 格式化日為 YYYYMMDD（如 20260901） */
 function formatYyyymmdd(d) {
   return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// ===== 文件上的「航班日期」＝實際航班日期 − 1 天（2026-12-10 使用者要求）=====
+// 為什麼集中在這裡：SLI／ELI 的航班日期有兩條引擎會產出（Excel COM 與疊字 overlay），
+// 兩邊必須印出完全相同的日期 → 位移規則只能有一份。
+//   例：航班日期 2026-10-04 → SLI `D72`／ELI `N57` 顯示 03/Oct/2026
+// ⚠️ 位移**只作用在來源的實際航班日期**。payload（`sli.D72`／`eli.N57`）內的字串已經是
+//    「文件顯示值」（xls-workflow 產生 recordsPayload 時已位移過），不可再位移一次 → 會變 −2 天。
+const DOC_FLIGHT_DATE_SHIFT_DAYS = -1;
+
+const MONTHS_EN_LOWER = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/** Date／'YYYY-MM-DD'／ISO／'dd/MMM/yyyy' → 本地時區 Date；無法解析回傳 null */
+function parseLocalDate(value) {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  const s = String(value === null || value === undefined ? '' : value).trim();
+  if (!s) return null;
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/.exec(s);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  m = /^(\d{1,2})[/-]([A-Za-z]{3})[/-](\d{4})$/.exec(s);
+  if (m) {
+    const mi = MONTHS_EN_LOWER.indexOf(m[2].toLowerCase());
+    if (mi >= 0) return new Date(Number(m[3]), mi, Number(m[1]));
+  }
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** 平移「本地日曆日」（跨月／跨年安全；固定 00:00 避免日光節約時間位移） */
+function shiftLocalDate(date, days) {
+  const base = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  base.setDate(base.getDate() + (Number(days) || 0));
+  return base;
+}
+
+/** Date／ISO → 'YYYY-MM-DD'（本地時區；勿用 toISOString，UTC+8 會少一天） */
+function toLocalIsoDate(value) {
+  const d = parseLocalDate(value);
+  if (!d) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * SLI／ELI 上要顯示的航班日期（實際航班日期 − 1 天）。
+ * @param {Date|string} value 實際航班日期（Date／'YYYY-MM-DD'／Excel 日期字串）
+ * @param {number} [days] 位移天數（預設 DOC_FLIGHT_DATE_SHIFT_DAYS）
+ * @returns {string} 'YYYY-MM-DD'；無法解析回傳 ''（呼叫端自行退回原值）
+ */
+function docFlightDate(value, days) {
+  const d = parseLocalDate(value);
+  if (!d) return '';
+  return toLocalIsoDate(shiftLocalDate(d, days === undefined ? DOC_FLIGHT_DATE_SHIFT_DAYS : days));
 }
 
 /** 從 CNEE 內容抽取電話號碼 */
@@ -209,6 +287,14 @@ module.exports = {
   excelSerialToDate,
   formatDdmmyyyy,
   formatYyyymmdd,
+  formatSliPcs,
+  formatSliWeightKg,
+  // 文件上的航班日期（實際航班日期 − 1 天；Excel 與疊字引擎共用）
+  DOC_FLIGHT_DATE_SHIFT_DAYS,
+  parseLocalDate,
+  toLocalIsoDate,
+  shiftLocalDate,
+  docFlightDate,
   extractTel,
   workbookToXlsx,
   sanitizeFileLabel,

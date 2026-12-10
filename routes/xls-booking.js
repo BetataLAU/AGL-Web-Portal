@@ -27,13 +27,85 @@ const {
   jobs,
   parseWorkbook,
   sheetPreview,
+  sheetPreviewRows,
+  sheetMerges,
   cleanupWorkResources,
 } = require('./xls-booking-helpers');
 const { runWorkflow, standardizeRows, extractCneeLookupArea } = require('../scripts/xls-workflow');
 const { requireRole } = require('./auth/middleware');
 const layoutRouter = require('./xls-booking-layout');
+const restartGuard = require('../lib/restart-guard');
+const jobStore = require('../lib/job-store');
 
 const router = express.Router();
+
+// ===== 背景工作記錄（跨重啟）=====
+// 工作只存在記憶體（`jobs` Map）→ 重啟就整個消失，使用者只看到進度條卡住。
+// 這裡把狀態寫到 data/work/_jobs/<jobId>.json：重啟後 /status 還查得到，
+// 前端能明確說「伺服器中斷了這個工作，請重新執行」。
+jobStore.configure(path.join(WORK_DIR, '_jobs'));
+jobStore.prune();
+
+// 把記憶體中的 job 快照寫到磁碟（不含 controller 這種不能序列化的東西）
+function persistJob(jobId, extra = {}) {
+  const job = jobs.get(jobId);
+  if (!job) return;
+  const rec = {
+    kind: 'xls-booking',
+    progress: job.progress,
+    message: job.message,
+    status: job.status,
+    error: job.error || null,
+    // 結果只留「能讓使用者知道產出在哪」的部分；檔案本身仍在 data/work/
+    result: job.result ? {
+      count: job.result.count,
+      zipPaths: (job.result.zipPaths || []).map((z) => ({ name: z.name, path: z.path })),
+      reportPath: job.result.reportPath,
+      errors: job.result.errors,
+      workDir: job.result.workDir
+    } : null,
+    ...extra
+  };
+  jobStore.save(jobId, rec);
+}
+
+// ===== 安全重啟：回報「有工作在跑」＋可主動中止 =====
+// 注意：這**不是**用來禁止重啟（100 個使用者輪流跑時會變成永遠不能更新）。
+// server.js 只會「有界地等」（RESTART_JOB_GRACE_MS，預設 30 秒），等不到就呼叫 abort()。
+// abort 後工作會被標記為 interrupted，前端明確告知可重跑；範本不會被寫壞
+// （runWorkflow 先在暫存副本上做，成功才回寫 master）。
+restartGuard.registerBusyProvider(
+  'PDF／Excel 產生中',
+  () => {
+    const running = [];
+    for (const [jobId, job] of jobs) {
+      if (job && job.status === 'running') {
+        running.push({ jobId, progress: job.progress || 0, message: job.message || '' });
+      }
+    }
+    if (!running.length) return null;
+    const first = running[0];
+    return {
+      label: 'Shipper Role 正在產生 PDF／Excel',
+      count: running.length,
+      detail: `${running.length} 個工作進行中（進度 ${first.progress}%${first.message ? `：${first.message}` : ''}）`
+    };
+  },
+  () => {
+    let aborted = 0;
+    for (const [jobId, job] of jobs) {
+      if (!job || job.status !== 'running') continue;
+      job.status = 'interrupted';
+      job.progress = -1;
+      job.message = '伺服器重新啟動，這個工作中斷了（請重新執行）';
+      job.error = job.message;
+      persistJob(jobId, { interruptedAt: new Date().toISOString() });
+      try { if (job.controller) job.controller.abort('restart'); } catch (_) { /* ignore */ }
+      aborted += 1;
+    }
+    return aborted;
+  }
+);
 
 // SLI/ELI 版面編輯器（P5）：掛在 /api/xls-booking/layout（上層已 requireAuth；寫入另檢 requireRole）
 router.use('/layout', layoutRouter);
@@ -96,8 +168,16 @@ router.get('/preview/:uploadId/:fileId/:sheetIndex', async (req, res) => {
     await wb.xlsx.readFile(file.path);
     const ws = wb.worksheets[idx];
     if (!ws) return res.status(404).json({ error: '找不到 sheet' });
-    const rows = sheetPreview(ws);
-    res.json({ fileName: file.originalName, sheetName: ws.name, rows, rowCount: ws.rowCount, columnCount: ws.columnCount });
+    const preview = sheetPreviewRows(ws);
+    res.json({
+      fileName: file.originalName,
+      sheetName: ws.name,
+      rows: preview.rows,
+      rowNumbers: preview.rowNumbers, // rows[] 對應的來源列號（空白列會被略過）
+      merges: sheetMerges(ws),        // 合併儲存格（MAWB# 跨多列 = 同一票貨；③ 合併件數／重量用）
+      rowCount: ws.rowCount,
+      columnCount: ws.columnCount,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -139,16 +219,27 @@ router.post('/cnee-preview', async (req, res) => {
       const ws = wb.worksheets[def.sheetIndex || 0];
       if (!ws) continue;
       let rows;
+      let rowNumbers = null;
+      let merges = null;
       if (Array.isArray(def.editedRows)) {
-        // 前端 ② 預覽已編輯的資料（雙擊修改／刪除 CNEE 等），與 ④ 執行時一致
+        // 前端 ② 預覽已編輯的資料（雙擊修改／刪除 CNEE 等），與 ④ 執行時一致。
+        // 後端讀不到原檔的合併範圍 → 用前端帶回的（列數不符時前端不會帶 → 安全退化）。
         rows = def.editedRows;
+        merges = def.merges || null;
+        rowNumbers = Array.isArray(def.rowNumbers) ? def.rowNumbers : null;
       } else {
         rows = [];
-        ws.eachRow((row) => {
+        const rowNums = [];
+        // ⚠️ 列號要用 eachRow 的第二個參數 rn（ExcelJS 的 row.number），
+        //    不是 row.rowNumber —— 後者不存在（undefined），合併儲存格判定會全部失效。
+        ws.eachRow((row, rn) => {
           const vals = [];
           for (let c = 1; c <= row.cellCount; c++) vals.push(row.getCell(c).value);
           rows.push(vals);
+          rowNums.push(rn);
         });
+        rowNumbers = rowNums;
+        merges = sheetMerges(ws);
       }
       const recs = standardizeRows(rows, {
         headerRow: def.headerRow,
@@ -157,6 +248,8 @@ router.post('/cnee-preview', async (req, res) => {
         cneeLookup: def.cneeLookup,
         cneeOverrides: def.cneeOverrides,
         fieldOverrides: def.fieldOverrides, // ③ 雙擊修改 MAWB#／DEST／航班號
+        merges,
+        rowNumbers,
       });
       const blocks = extractCneeLookupArea(rows).filter((b) => b.cnee);
       results.push({
@@ -215,8 +308,15 @@ router.post('/process', async (req, res) => {
       controller,
       concurrency: jobConcurrency || 2,
     });
+    persistJob(jobId, {
+      startedAt: new Date().toISOString(),
+      uploadId,
+      engine: engine || null,
+      recordCount: defs.reduce((n, d) => n + ((d.selectedMawbs || []).length || 0), 0)
+    });
 
     // 非同步執行，不阻塞回應（以佇列序列化，避免同時改動 master 互相覆蓋）
+    let lastPersistAt = 0;
     enqueueProcess(async () => {
       try {
         const reportTemplate = path.join(TEMPLATES_DIR, 'shipper-role-summary-2026.xlsx');
@@ -235,6 +335,12 @@ router.post('/process', async (req, res) => {
           onProgress: (pct, msg) => {
             const job = jobs.get(jobId);
             if (job) { job.progress = pct; job.message = msg; }
+            // 磁碟記錄不用每個 tick 都寫（3 秒一次就夠，重啟後看到的是最後一次快照）
+            const now = Date.now();
+            if (now - lastPersistAt > 3000) {
+              lastPersistAt = now;
+              persistJob(jobId);
+            }
           },
         });
 
@@ -274,15 +380,23 @@ router.post('/process', async (req, res) => {
           },
           error: null,
         });
+        persistJob(jobId, { finishedAt: new Date().toISOString() });
       } catch (err) {
+        // 重啟造成的中斷（controller.abort('restart')）要與「使用者按中止」區分開，
+        // 前端才能給出正確的說明（重新執行 vs 已中止）。
+        const restartAbort = controller.signal.aborted && controller.signal.reason === 'restart';
         const aborted = controller.signal.aborted;
+        const msg = restartAbort
+          ? '伺服器重新啟動，這個工作中斷了（請重新執行）'
+          : (aborted ? '已中止' : err.message);
         jobs.set(jobId, {
           progress: -1,
-          message: aborted ? '已中止' : err.message,
-          status: aborted ? 'cancelled' : 'error',
+          message: msg,
+          status: restartAbort ? 'interrupted' : (aborted ? 'cancelled' : 'error'),
           result: null,
-          error: aborted ? '已中止' : err.message,
+          error: msg,
         });
+        persistJob(jobId, { finishedAt: new Date().toISOString() });
       }
     });
 
@@ -307,8 +421,21 @@ router.post('/cancel/:jobId', (req, res) => {
 // ===== API: 輪詢進度 =====
 router.get('/status/:jobId', (req, res) => {
   const job = jobs.get(req.params.jobId);
-  if (!job) return res.status(404).json({ error: '找不到 job' });
-  res.json({ progress: job.progress, message: job.message, status: job.status, result: job.result, error: job.error });
+  if (job) {
+    return res.json({ progress: job.progress, message: job.message, status: job.status, result: job.result, error: job.error });
+  }
+  // 記憶體沒有 → 可能是「伺服器重啟過」（job 只存在記憶體）。
+  // 從磁碟記錄還原，讓前端能明確說「這個工作中斷了，請重新執行」，而不是 404／無限轉圈。
+  const rec = jobStore.load(req.params.jobId);
+  if (!rec) return res.status(404).json({ error: '找不到 job' });
+  res.json({
+    progress: -1,
+    message: rec.message || (rec.status === 'running' ? '伺服器重新啟動，這個工作中斷了（請重新執行）' : ''),
+    status: rec.status === 'running' ? 'interrupted' : rec.status,
+    result: rec.status === 'done' ? rec.result : null,
+    error: rec.error || null,
+    fromDisk: true
+  });
 });
 
 // ===== API: 下載產出檔案 =====
@@ -317,7 +444,8 @@ router.get('/status/:jobId', (req, res) => {
 router.get('/download/:type/:jobId/:name', async (req, res) => {
   try {
     const { type, jobId, name } = req.params;
-    const job = jobs.get(jobId);
+    // 記憶體沒有（重啟過）→ 退回磁碟記錄，已完成的檔案仍可下載
+    const job = jobs.get(jobId) || jobStore.load(jobId);
     let filePath;
     if (type === 'zip') {
       // ZIP 存放在 workflow 建立的 job-XXXXXX 目錄（不是 jobId 目錄），

@@ -23,11 +23,16 @@ const {
   excelSerialToDate,
   formatDdmmyyyy,
   formatYyyymmdd,
+  formatSliPcs,
+  formatSliWeightKg,
+  docFlightDate,
   extractTel,
   workbookToXlsx,
   sanitizeFileLabel,
 } = require('./xls-utils');
 const { extractCneeLookupArea, matchCnee, normalizeLookupKey, DEST_COUNTRY_KEYWORDS } = require('./xls-cnee');
+// 合併儲存格（MAWB# 跨多列 = 同一票貨）→ 前後端共用純函式（③ 顯示與 ④ 產出一致）
+const XlsMergeCells = require('../public/js/utils/xls-merge-cells');
 const { writeReport } = require('./xls-report');
 const {
   resolvePython,
@@ -49,6 +54,23 @@ const PROJECT_ROOT = path.resolve(__dirname, '..');
 const DATA_DIR = process.env.DATA_DIR || path.join(PROJECT_ROOT, 'data');
 const TEMPLATE_DIR = path.join(DATA_DIR, 'templates');
 const WORK_DIR = path.join(DATA_DIR, 'work');
+
+// ===== SLI 件數／重量的顯示（F29／G29）=====
+// 有值就顯示件數／重量，沒有就沿用模板原句（背景 PDF 本來就有，疊字引擎不需重畫）。
+const SLI_PCS_FALLBACK = '以到倉件數為準';
+const SLI_WEIGHT_FALLBACK = '以到倉重量為準';
+
+/**
+ * SLI F29／G29 要寫進 Excel 的內容（Excel 引擎用）。
+ * 一律用「字串」：避免 G29 模板數字格式 `00.0 "KG"` 產生前導零（例 5 → 05.0 KG），
+ * 也讓 Excel 與疊字引擎輸出完全相同的文字。
+ * @returns {{F29:string, G29:string}}
+ */
+function sliStaticFields(rec) {
+  const pcs = formatSliPcs(rec && rec.pcs);
+  const weight = formatSliWeightKg(rec && rec.weight);
+  return { F29: pcs || SLI_PCS_FALLBACK, G29: weight || SLI_WEIGHT_FALLBACK };
+}
 
 function getPdfConcurrency(recordCount, configuredValue = null) {
   const configured = Number(configuredValue || process.env.XLS_PDF_CONCURRENCY || 2);
@@ -215,6 +237,17 @@ const FIELD_TYPES = {
 // ===== 標準化資料：依欄位定義抽取 =====
 
 /**
+ * 找出「MAWB#」是哪一欄（1-based；找不到回 0）。合併儲存格判定要用。
+ * @param {Object} fieldMap { 欄索引(0-based): FIELD_TYPES }
+ */
+function mawbColumnOf(fieldMap) {
+  for (const [ci, type] of Object.entries(fieldMap || {})) {
+    if (type === FIELD_TYPES.MAWB) return Number(ci) + 1;
+  }
+  return 0;
+}
+
+/**
  * 將上傳檔案的 sheet 資料 + 欄位定義轉為標準 MAWB 記錄清單。
  * @param {Array<Array>} rows - sheet 資料（含 header）
  * @param {Object} def - 欄位定義
@@ -227,6 +260,8 @@ function standardizeRows(rows, def) {
     cneeLookup = null,  // 新版 { enabled, auto } 或舊版 { enabled, destCol, remarkCol, cneeCol, startRow, endRow }
     cneeOverrides = {}, // { mawb: 手動補值 }（前端 ③ 標準化預覽點擊填入）
     fieldOverrides = {}, // { 原mawb: { mawb, dest, flight } }（前端 ③ 雙擊修改；以原 MAWB 識別同一列）
+    merges = null,       // 合併儲存格（ExcelJS ws.model.merges；② 預覽編輯過時由前端帶回）
+    rowNumbers = null,   // rows[] 對應的來源列號（ExcelJS eachRow 的 rn；未給＝1..n）
   } = def;
 
   const records = [];
@@ -365,10 +400,20 @@ function standardizeRows(rows, def) {
     }
 
     if (!rec.mawb) continue; // 無 MAWB 視為非資料列
+    // 來源列號：合併儲存格（MAWB# 跨多列 = 同一票貨）判定用
+    rec._row = Array.isArray(rowNumbers) && rowNumbers.length === rows.length ? Number(rowNumbers[r - 1]) || r : r;
     records.push(rec);
   }
 
-  return records;
+  // 合併「MAWB# 是合併儲存格」的多列（同一票貨的件數／重量分散在不同列 → 相加）。
+  // 實測 2026-12-09：157-96648882 的 MAWB# 兩格被合併（128 + 38 件），原本只算到 128。
+  return XlsMergeCells.combineMergedRows(records, {
+    merges,
+    rowNumbers,
+    rows,
+    mawbCol: mawbColumnOf(fieldMap),
+    normalizeMawb,
+  });
 }
 
 /**
@@ -417,19 +462,12 @@ function findDuplicateMawbs(records) {
  * 單筆記錄的「完整度」分數：重覆 MAWB 時用來決定保留哪一筆（分數高者優先）。
  * 權重：CNEE（最高）> 航班日期 > 航班號 > DEST > 件數／重量。
  * 航班日期／航班號刻意放前面：ZIP 依航班日期分組，缺了會變成「航班未定」。
+ * 實作在 public/js/utils/xls-merge-cells.js（與「合併儲存格選主列」共用同一份）。
  * @param {Object} rec
  * @returns {number}
  */
 function recordCompleteness(rec) {
-  if (!rec) return 0;
-  let score = 0;
-  if (String(rec.cnee || '').trim()) score += 32;
-  if (rec.flightDate instanceof Date && !isNaN(rec.flightDate.getTime())) score += 8;
-  if (String(rec.flight || '').trim()) score += 4;
-  if (String(rec.dest || '').trim()) score += 2;
-  if (Number(rec.pcs) > 0) score += 1;
-  if (Number(rec.weight) > 0) score += 1;
-  return score;
+  return XlsMergeCells.recordScore(rec);
 }
 
 /**
@@ -601,18 +639,27 @@ async function runWorkflow(opts) {
       continue;
     }
     let rows;
+    let rowNumbers = null;
+    let merges = null;
     if (Array.isArray(def.editedRows)) {
       // 前端預覽已編輯的格子資料（含雙擊修改 / 新增刪除平移）
       rows = def.editedRows;
+      // ② 預覽編輯過 → 後端讀不到原檔的合併範圍，改用前端帶回的（列數不符時不帶，安全退化）
+      merges = def.merges || null;
+      rowNumbers = Array.isArray(def.rowNumbers) ? def.rowNumbers : null;
     } else {
       rows = [];
+      const rowNums = [];
       ws.eachRow((row, rn) => {
         const vals = [];
         for (let c = 1; c <= row.cellCount; c++) {
           vals.push(row.getCell(c).value);
         }
         rows.push(vals);
+        rowNums.push(rn);
       });
+      rowNumbers = rowNums;
+      merges = (ws.model && ws.model.merges) || null;
     }
     let recs = standardizeRows(rows, {
       headerRow: def.headerRow,
@@ -621,6 +668,8 @@ async function runWorkflow(opts) {
       cneeLookup: def.cneeLookup,
       cneeOverrides: def.cneeOverrides,
       fieldOverrides: def.fieldOverrides,
+      merges,
+      rowNumbers,
     });
     // 只處理「標準化預覽」中被勾選的 MAWB（有 TICK 的才會執行操作）
     // ③ 可能手動改過 MAWB# → 勾選清單仍以「原 MAWB」為 key（比對兩種，回傳前移除 sourceMawb）
@@ -694,27 +743,32 @@ async function runWorkflow(opts) {
   let pdfCount = 0;
 
   // 逐筆 payload（兩條引擎共用同一份格式：overlay 依 sli/eli 格號疊字，com 交給 Python 填表）
+  // SLI F29／G29 由 sliStaticFields() 產生（Excel 引擎的工作簿會跨筆重用 → 每次都要覆寫，
+  // 沒有值時寫回模板原句，避免殘留上一筆）。
+  // 航班日期：**文件顯示值＝實際航班日期 − 1 天**（docFlightDate()，2026-12-10 使用者要求）。
+  // 位移集中在這裡 → 兩條引擎（Excel／疊字）拿到同一個日期，不會各自位移（見 xls-utils 註解）。
   const recordsPayload = [];
   for (const rec of allRecords) {
     if (!rec.mawb) continue;
-    const dateStr = rec.flightDate
-      ? `${rec.flightDate.getFullYear()}-${String(rec.flightDate.getMonth() + 1).padStart(2, '0')}-${String(rec.flightDate.getDate()).padStart(2, '0')}`
-      : '';
+    const dateStr = docFlightDate(rec.flightDate) || docFlightDate(new Date());
     recordsPayload.push({
       mawb: rec.mawb,
+      pcs: rec.pcs,
+      weight: rec.weight,
       sli: {
         D23: rec.mawb,
         D25: rec.flight ? flightCompany(rec.flight) : '',
         D27: rec.dest || '',
         D9: rec.cnee || '',
-        D72: dateStr || new Date().toISOString().slice(0, 10),
+        D72: dateStr,
+        ...sliStaticFields(rec),
       },
       eli: {
         F8: rec.mawb,
         P11: rec.dest || '',
         M16: rec.cnee || '',
         N21: rec.cneeTel || '',
-        N57: dateStr || new Date().toISOString().slice(0, 10),
+        N57: dateStr,
       },
     });
   }
@@ -987,6 +1041,15 @@ module.exports = {
   normalizeDate,
   flightCompany,
   FIELD_TYPES,
+  mawbColumnOf,
+  // 合併儲存格（MAWB# 跨多列 = 同一票貨；前後端共用）
+  XlsMergeCells,
+  // SLI F29／G29（件數／重量顯示；沒有值時沿用模板原句）
+  sliStaticFields,
+  SLI_PCS_FALLBACK,
+  SLI_WEIGHT_FALLBACK,
+  // 文件上的航班日期（實際航班日期 − 1 天；兩條引擎共用同一份規則）
+  docFlightDate,
   // 子模組共用函式（一併 re-export，供外部使用）
   resolvePdfEngineMode,
   zipBaseName,

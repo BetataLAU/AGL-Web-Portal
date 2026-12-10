@@ -58,6 +58,7 @@ const loadsimRouter = require('./routes/loadsim');
 const loadingPlanRouter = require('./routes/loading-plan');
 const hkiaCdp = require('./routes/hkia-cdp');
 const { requireAuth, requireRole, requirePermission } = require('./routes/auth/middleware');
+const restartGuard = require('./lib/restart-guard');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -104,6 +105,22 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+// 安全重啟守衛：記錄「進行中的請求」與「最近有寫入動作的使用者」（必須在 session 之後）
+app.use(restartGuard.trackRequest);
+
+// 開機時把「上次跑到一半」的背景工作標成中斷（行程已經沒了，不可能再繼續）。
+// 使用者下次打開頁面輪詢 /status 就會看到「請重新執行」，而不是永遠轉圈。
+setTimeout(() => {
+  try {
+    const jobStore = require('./lib/job-store');
+    const touched = jobStore.markRunningAsInterrupted();
+    if (touched.length) console.log(`[jobs] ${touched.length} 個上次未完成的工作已標記為中斷：${touched.join(', ')}`);
+    jobStore.prune();
+  } catch (err) {
+    console.error(`[jobs] 掃描未完成工作失敗：${err.message}`);
+  }
+}, 1000).unref();
+
 // ===== 首頁資訊（公開）：版本 + 最後一次提交時間 =====
 // 版本取自 package.json；日期取自 `git log -1`（伺服器啟動後首次請求時計算並快取）。
 // 沒有 git（或不是 repo）時退回 package.json 的檔案 mtime，前端一律保留佔位不會壞。
@@ -145,6 +162,195 @@ app.get('/api/app-info', (req, res, next) => {
   buildAppInfo().then((info) => res.json(info)).catch(next);
 });
 
+// ===== 由啟動器（scripts/autostart/start-server.ps1）管理時的「安全重啟」機制 =====
+// 為什麼需要：node 沒有 hot-reload，改完程式碼一定要重新啟動行程。而工作排程器是以 SYSTEM
+// 身分執行，一般權限停不掉它（Access is denied）→ 改成「node 自己結束，由啟動器 5 秒後重拉」，
+// 這樣重啟就不必每次跳 UAC，也不必開著終端機。
+// 但「重啟」會打斷別人手上的工作 → 所有重啟一律走 lib/restart-guard.js 的三層保護：
+//   ① 有進行中的請求 → 先排空（最多 20 秒）再結束
+//   ② 有模組回報「忙碌」（例如 Excel/PDF 產生中）→ 直接拒絕重啟
+//   ③ 最近 90 秒內有人存過東西 → 除非明確 force，否則拒絕並列出是誰
+// 只在 PORT_STRICT=1（＝啟動器拉起的）時啟用：手動 `npm start` 時關掉就沒人重啟，會讓網站直接下線。
+const LAUNCHER_MANAGED = process.env.PORT_STRICT === '1';
+const RESTART_FLAG = path.join(__dirname, 'data', 'logs', '.restart-request');
+const RESTART_RESULT = path.join(__dirname, 'data', 'logs', '.restart-result.json');
+// 同一個資料夾可能同時有多個實例在跑（例如正式 3000 ＋ 測試 3199），
+// 觸發檔要認「PORT」，否則會重啟到另一個實例。
+const MY_PORT = Number(process.env.PORT) || 3000;
+// 背景工作的寬限時間：重啟時先讓它們自己做完，超過就主動中止（標記為中斷、可重跑）。
+// 預設 30 秒——與 Kubernetes 的 terminationGracePeriodSeconds 同一個數量級：
+// 有界、可預期，不會因為「一直有人在工作」而無限延後。
+const RESTART_JOB_GRACE_MS = (() => {
+  const raw = Number(process.env.RESTART_JOB_GRACE_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 30000;
+})();
+
+let activeServer = null;          // 由 startServer() 填入，排空時要 server.close()
+
+function describeStatus(st) {
+  const parts = [];
+  if (st.busy.length) {
+    parts.push(st.busy.map((b) => `${b.label}${b.detail ? `（${b.detail}）` : ''}`).join('、'));
+  }
+  if (st.activeUsers.length) {
+    parts.push(`最近有寫入：${st.activeUsers.map((u) => `${u.display} ${u.secondsAgo}s前`).join('、')}`);
+  }
+  if (st.inFlight) parts.push(`${st.inFlight} 個請求進行中`);
+  return parts.join('；');
+}
+
+// 第一階段：只「判斷」能不能重啟（不排空、不結束）
+// 政策（2026-12-09 修正）：**永遠可以重啟**。100 個使用者輪流操作時，
+// 「最近有人寫入」會一直成立，若拿它當門檻就等於永遠不能更新。
+// 正確做法是「有界地保護」：進行中的請求排空（最多 20 秒）、背景工作給寬限（預設 30 秒）。
+function evaluateRestart(force, selfRequest) {
+  const st = restartGuard.status();
+  if (selfRequest) st.inFlight = Math.max(0, st.inFlight - 1);
+  st.clean = st.clean && st.inFlight === 0;
+  return {
+    ok: true,
+    status: st,
+    willInterrupt: {
+      jobs: st.busy.reduce((n, b) => n + (b.count || 0), 0),
+      users: st.activeUsers.length
+    }
+  };
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// 第二階段：等背景工作 → 排空 → 結束行程（呼叫端必須確定已經回應完畢）
+// jobGraceMs：給背景工作自己做完的時間（預設 30 秒，0＝完全不等）。
+//   等到期限還沒做完 → 主動中止（工作會被標記成 interrupted，前端會明確告知可重跑）。
+async function drainAndExit(reason, { jobGraceMs = RESTART_JOB_GRACE_MS } = {}) {
+  if (restartGuard.state.restarting) return;
+  restartGuard.state.restarting = true;
+  restartGuard.state.draining = true;
+
+  // ① 背景工作：有界等待（不是無限等，也不是一刀就砍）
+  let busy = restartGuard.collectBusy();
+  if (busy.length) {
+    const total = busy.reduce((n, b) => n + (b.count || 0), 0);
+    if (jobGraceMs > 0) {
+      console.log(`[restart] 有 ${total} 個背景工作（${busy.map((b) => b.label).join('、')}）→ 先等最多 ${Math.round(jobGraceMs / 1000)} 秒…`);
+      const deadline = Date.now() + jobGraceMs;
+      while (busy.length && Date.now() < deadline) {
+        await sleep(1000);
+        busy = restartGuard.collectBusy();
+      }
+    }
+    if (busy.length) {
+      const left = busy.reduce((n, b) => n + (b.count || 0), 0);
+      console.warn(`[restart] 仍有 ${left} 個背景工作未完成 → 主動中止（會標記為中斷，使用者可重新執行）`);
+      const aborted = restartGuard.abortBusy();
+      if (aborted.length) {
+        console.log(`[restart] 已中止：${aborted.map((a) => `${a.label} x${a.count}`).join('、')}`);
+      }
+      // 給中止一個收尾的時間（子程序結束、記錄寫檔）
+      await sleep(1500);
+    } else {
+      console.log('[restart] 背景工作都已結束 → 繼續。');
+    }
+  }
+
+  // ② 排空：停止接受新連線、等進行中的請求回完
+  const inFlight = restartGuard.state.inFlight;
+  console.log(`[restart] 排空進行中的請求（目前 ${inFlight} 個）…`);
+  const drained = activeServer ? await restartGuard.drain(activeServer) : { drained: true, waitedMs: 0, remaining: 0 };
+  console.log(`[restart] 排空完成：等了 ${drained.waitedMs}ms，剩餘 ${drained.remaining} 個請求。`);
+  console.log('[restart] 結束行程，啟動器會在 5 秒內重新拉起（新程式碼）。');
+  // 留一點時間讓最後的回應送出去
+  setTimeout(() => process.exit(0), 300);
+}
+
+if (LAUNCHER_MANAGED) {
+  // 觸發檔：`npm run restart` 只是「寫一個檔案」（不需要管理員權限），這裡每 1.5 秒看一眼。
+  // 內容是 JSON：{ force: bool, port: number }
+  try { fs.mkdirSync(path.dirname(RESTART_FLAG), { recursive: true }); } catch (_) { /* ignore */ }
+  setInterval(() => {
+    if (!fs.existsSync(RESTART_FLAG)) return;
+    let force = false;
+    let graceMs = RESTART_JOB_GRACE_MS;
+    try {
+      const raw = fs.readFileSync(RESTART_FLAG, 'utf8').trim();
+      let payload = null;
+      if (raw) {
+        try { payload = JSON.parse(raw); } catch (_) { payload = { force: raw === 'force' }; }
+      }
+      if (payload && payload.port != null && Number(payload.port) !== MY_PORT) {
+        return;   // 不是給這個 port 的觸發檔 → 留給另一個實例處理
+      }
+      force = !!(payload && payload.force === true);
+      const g = Number(payload && payload.jobGraceMs);
+      if (Number.isFinite(g) && g >= 0) graceMs = Math.min(10 * 60 * 1000, g);
+      fs.unlinkSync(RESTART_FLAG);
+    } catch (_) { /* 讀不到就下一輪再說 */ }
+
+    const decision = evaluateRestart(force, false);
+    // 政策：永遠可以重啟（只做有界保護）。這裡不再「拒絕」，只記錄會影響什麼。
+    if (decision.willInterrupt.jobs || decision.willInterrupt.users) {
+      console.log(`[restart] 觸發檔：${describeStatus(decision.status)}`);
+    }
+    drainAndExit('觸發檔 data/logs/.restart-request', { jobGraceMs: graceMs }).catch((err) => {
+      restartGuard.writeResult(RESTART_RESULT, { ok: false, reason: 'error', message: err.message, at: new Date().toISOString() });
+    });
+  }, 1500).unref();
+}
+
+// 給網頁／指令查詢「現在重啟會影響什麼？」
+app.get('/api/app/restart-status', requireAuth, requireRole('admin'), (req, res) => {
+  const st = restartGuard.status();
+  // 這個請求自己也在 inFlight 裡（它是「正在處理」的那一個）→ 扣掉才不會永遠顯示「有請求進行中」
+  st.inFlight = Math.max(0, st.inFlight - 1);
+  st.clean = st.clean && st.inFlight === 0;
+  res.json({
+    managed: LAUNCHER_MANAGED,
+    jobGraceMs: RESTART_JOB_GRACE_MS,
+    // 永遠可以重啟；clean 只是「現在是最乾淨的時機」的提示
+    canRestart: true,
+    ...st
+  });
+});
+
+// 從網頁打這支就能重啟（admin 登入；只在啟動器管理時可用，否則回 409 請使用者手動重啟）
+app.post('/api/app/restart', requireAuth, requireRole('admin'), (req, res) => {
+  if (!LAUNCHER_MANAGED) {
+    return res.status(409).json({
+      error: '伺服器不是由啟動器啟動（沒有 PORT_STRICT），為避免網站直接關掉沒人重啟，請手動重新啟動伺服器。'
+    });
+  }
+  if (restartGuard.state.restarting) {
+    return res.json({ ok: true, restarting: true, managed: true, already: true });
+  }
+
+  const force = !!(req.body && req.body.force);
+  // 先判斷（把自己這個請求扣掉），再回應，最後才排空 →
+  // 順序錯了會「排空時等到自己」而 timeout（2026-12-09 實測踩過）。
+  const decision = evaluateRestart(force, true);
+
+  // 允許 req.body.jobGraceMs 覆寫（0＝不等背景工作，直接中止）
+  let jobGraceMs = RESTART_JOB_GRACE_MS;
+  const override = Number(req.body && req.body.jobGraceMs);
+  if (Number.isFinite(override) && override >= 0) jobGraceMs = Math.min(10 * 60 * 1000, override);
+
+  res.json({
+    ok: true,
+    restarting: true,
+    managed: true,
+    jobGraceMs,
+    willInterrupt: decision.willInterrupt,
+    activeUsers: decision.status.activeUsers.map((u) => u.display),
+    busy: decision.status.busy.map((b) => ({ label: b.label, count: b.count, detail: b.detail }))
+  });
+  // 回應送出去（finish）之後才排空 → 才不會把自己也算進「進行中的請求」
+  res.on('finish', () => {
+    drainAndExit('API /api/app/restart', { jobGraceMs }).catch((err) => {
+      console.error(`[restart] 排空失敗：${err.message}`);
+      process.exit(1);
+    });
+  });
+});
+
 // ===== API 路由掛載 =====
 // 登入系統（公開：login 不需要登入；users 為 admin only，已在路由內保護）
 app.use('/api/auth', authRouter);
@@ -182,9 +388,18 @@ function startServer(port) {
     console.log(`服務器已啟動： http://${HOST}:${port}`);
     console.log(`內網可訪問地址： http://127.0.0.1:${port}`);
   });
+  // 安全重啟排空時需要它（server.close 才能停止接受新連線）
+  activeServer = server;
 
   server.on('error', (err) => {
     if (err.code === 'EADDRINUSE') {
+      // PORT_STRICT=1（開機自動啟動／工作排程器使用）：port 被占用時**不**往上換 port，
+      // 直接結束讓啟動器（scripts/autostart/start-server.ps1）判斷「是不是已經有一份在跑」。
+      // 沒有這個開關時維持原行為（自動 +1），本機手動開發才不會被卡住。
+      if (process.env.PORT_STRICT === '1') {
+        console.error(`Port ${port} 已被占用（PORT_STRICT=1，不自動換 port），結束。`);
+        process.exit(0);
+      }
       const nextPort = port + 1;
       console.warn(`Port ${port} 已被占用，正在嘗試 ${nextPort}...`);
       server.close(() => startServer(nextPort));

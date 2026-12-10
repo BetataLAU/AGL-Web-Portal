@@ -27,8 +27,18 @@
     "db:import": "node scripts/db-import.js",
     "test:dbsnapshot": "node scripts/test-db-snapshot.js",
     "test:users": "node scripts/test-users-email-nav.js",
+    "test:flight-date": "node scripts/test-xls-flight-date.js",
     "test:password-reset": "node scripts/test-password-reset.js",
-    "hooks:install": "node scripts/install-hooks.js"
+    "hooks:install": "node scripts/install-hooks.js",
+    "autostart:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/autostart/install-autostart.ps1",
+    "autostart:install:startup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/autostart/install-autostart.ps1 -AtStartup",
+    "autostart:uninstall": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/autostart/uninstall-autostart.ps1",
+    "autostart:status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/autostart/status-autostart.ps1",
+    "autostart:restart": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/autostart/restart-server.ps1",
+    "restart": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/autostart/restart-server.ps1",
+    "restart:force": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/autostart/restart-server.ps1 -Force",
+    "test:restart": "node scripts/test-restart-guard.js && node scripts/test-api-retry.js",
+    "restart:wait": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/autostart/restart-server.ps1 -WaitJobs"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "^1.1.1",

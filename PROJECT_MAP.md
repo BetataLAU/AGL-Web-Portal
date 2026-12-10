@@ -29,6 +29,15 @@
 | `scripts/test-uld-weight-api.js` | 夾重 API 端對端測試（自帶伺服器＋暫存 DB：權限／CRUD／422／409／`GET /bookings`／`report.pdf`／`batch-pdf` ZIP／`sync-bookings` dry_run／`versions` 清單·diff／上下限／明細 id／fresh DB seed，141 項） |
 | `scripts/bench-uld-weight-calc.js` | **夾重效能量測（V4 決策）**：只呼叫 `calc.uldComputeSheet()` 量單次耗時（暖機＋median／p95；可 `--ulds/--tickets/--rounds/--clamp-min/--clamp-max/--squeeze`）；`npm run bench:uldweight`。2026-11-06 實測 50×10 = 0.62ms → 不需節流 |
 | `scripts/uld-weight-merge-preview.js` | **③ 合併／分配頁版面預覽**：概念圖假資料（4 票 × 3 板）→ `data/work/uldw-merge-preview.html`；`--picked` 多產「已點選 MAWB」、`--demo-hover` 產十字高亮示意，並同時產 37 板壓測 `uldw-merge-preview-37.html`（`npm run preview:uldweight:merge`） |
+| `scripts/autostart/start-server.ps1` | **開機常駐啟動器**：檢查 port（`PORT_STRICT=1`）→ 拉起 `node server.js` → 掛掉自動重啟（崩潰迴圈保護）→ log 寫 `data/logs/` |
+| `scripts/autostart/install-autostart.ps1` | 安裝自動啟動：登入時工作排程器（被系統拒絕自動退回啟動資料夾 VBS）；`-AtStartup`（管理員）＝SYSTEM 開機時啟動、免登入 |
+| `scripts/autostart/status-autostart.ps1` | 檢查自動啟動狀態（工作排程器／捷徑／port／健康檢查／最近 log）；`-Start` 立刻啟動 |
+| `scripts/autostart/restart-server.ps1` | 重新啟動伺服器（**免 UAC**：寫觸發檔讓 node 自己結束、啟動器重拉；失效才退回停工作→清 port→再啟動→健康檢查） |
+| `scripts/autostart/uninstall-autostart.ps1` | 移除自動啟動設定（不斷開正在跑的伺服器） |
+| `lib/restart-guard.js` | **安全重啟守衛**：計 inFlight（SSE 不計）／記 90 秒內的寫入活動（只告知不阻擋）／讓模組註冊背景工作（可附中止函式）／排空（drain，最多 20 秒）／寫結果檔給腳本讀 |
+| `lib/job-store.js` | **背景工作記錄（跨重啟）**：工作狀態原子寫入 `data/work/_jobs/<jobId>.json`；開機把 `running` 標成 `interrupted`；供 `/status`、`/download` 在重啟後仍查得到 |
+| `scripts/test-restart-guard.js` | 守衛＋工作記錄驗收（23 項：inFlight／SSE／活動窗／busy·abort／「100 人同時操作仍可重啟」／排空與超時／原子寫入·開機掃描·路徑穿越） |
+| `scripts/test-api-retry.js` | 前端 `apiFetch` 重啟韌性驗收（9 項：哪些請求重試、哪些不重試、事件派發；vm stub 免瀏覽器） |
 | `docs/research/` | 研究抓取產物（`*-latest.txt`，不進版控） |
 | `docs/README.md` | 文件索引與分類規則 |
 | `README.md` | 專案說明、API 清單、常見問題 |
@@ -39,8 +48,8 @@
 | `.project-state.json` | 結構快照（sync 引擎比對用，勿手動編輯） |
 | `.clineignore` | AI 忽略清單（node_modules、圖片、db 檔等） |
 | `scripts/sync-project-state.js` | 同步引擎：掃描專案、偵測結構變更、更新 FILE_INVENTORY |
-| `scripts/xls-workflow.js` | **XLS Booking 主流程**（standardizeRows + runWorkflow，re-export 歷史 API） |
-| `scripts/xls-utils.js` | XLS 工具（cleanCell / normalizeMawb / 日期 / 電話 / 航班） |
+| `scripts/xls-workflow.js` | **XLS Booking 主流程**（standardizeRows + runWorkflow，re-export 歷史 API）；MAWB# 合併儲存格（一票多行）→ 件數／重量相加 |
+| `scripts/xls-utils.js` | XLS 工具（cleanCell / normalizeMawb / 日期 / 電話 / 航班）；`formatSliPcs`／`formatSliWeightKg`（重量 truncate）；`docFlightDate()`（SLI/ELI 航班日期＝實際 −1 天，兩條引擎共用） |
 | `scripts/xls-cnee.js` | CNEE 對照區抽取 + 比對 |
 | `scripts/xls-report.js` | Report 模板寫入 |
 | `scripts/xls-sli-eli.js` | SLI/ELI 填表、PDF 轉換/合併、ZIP 打包 |
@@ -50,6 +59,7 @@
 | `scripts/test-xls-preview-formula.js` | 公式／複合儲存格預覽測試（② 預覽與日期顯示，免伺服器） |
 | `scripts/test-xls-standard-cols.js` | ③ 標準化預覽欄寬測試（colgroup 預設值／拖曳／localStorage 記憶／寬度夾制／重設，vm stub DOM） |
 | `scripts/test-xls-standard-fields.js` | ③ 雙擊修改 MAWB#／DEST／航班號測試（後端 `fieldOverrides`／勾選過濾＋前端套用與渲染，免伺服器） |
+| `scripts/test-xls-merged-mawb.js` | **MAWB# 合併儲存格**：範圍解析／一票多行件數重量相加／安全退回／後端 `standardizeRows`／`runWorkflow` 端對端／SLI 重量 truncate／前端接線（免伺服器） |
 
 ### 後端 `routes/`
 
@@ -108,8 +118,9 @@
 | `js/xls-booking-preview.js` | XLS Booking：自動偵測欄位、預覽面板、欄位指派 |
 | `js/xls-booking-grid.js` | XLS Booking：預覽表格編輯（雙擊/右鍵/復原重做） |
 | `js/xls-booking-assign.js` | XLS Booking：拖曳指派欄位 |
-| `js/xls-booking-standard.js` | XLS Booking：標準化結果預覽、勾選、CNEE 補值、雙擊修改 MAWB#／DEST／航班號（fieldOverrides）、欄寬拖曳調整（colgroup＋localStorage） |
+| `js/xls-booking-standard.js` | XLS Booking：標準化結果預覽、勾選、CNEE 補值、雙擊修改 MAWB#／DEST／航班號（fieldOverrides）、欄寬拖曳調整（colgroup＋localStorage）、**MAWB# 合併儲存格一票多行的件數／重量合併** |
 | `js/xls-booking-workflow.js` | XLS Booking：啟動 job、輪詢、中止、結果呈現（含 PDF 產生方式／退回筆數） |
+| `js/utils/xls-merge-cells.js` | **Shipper Role 前後端共用純函式**：解析 ExcelJS 合併範圍、把「MAWB# 是合併儲存格」的多列合成一筆（件數／重量相加、主列取最完整） |
 | `js/sli-eli-layout-state.js` | SLI/ELI 版面編輯器：state／幾何（移動縮放對齊吸附）／API／預覽排程 |
 | `js/sli-eli-layout-editor.js` | SLI/ELI 版面編輯器：畫布渲染、拖曳縮放、鍵盤、屬性面板、Undo/Redo |
 | `js/sli-eli-layout-main.js` | SLI/ELI 版面編輯器：入口、工具列、儲存／還原／測試 PDF、PDF modal |

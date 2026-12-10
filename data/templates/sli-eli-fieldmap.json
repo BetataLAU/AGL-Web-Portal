@@ -25,7 +25,7 @@
       "descentEm": 0.2124,
       "note": "Excel 用行盒定位；勿用 `@` 墨跡迭代（P2 曾偏 0.3~1.4pt）"
     },
-    "wrapPadPt": 5.0
+    "wrapPadPt": 5
   },
   "pages": [
     {
@@ -103,10 +103,10 @@
       "textBaselineOffsetPt": 3.62,
       "calibration": {
         "note": "P3/P4 校準（實測 Excel 輸出；見 docs/design/xls-sli-eli-overlay-prd.md）",
-        "wrapPadPt": 5.0
+        "wrapPadPt": 5
       },
       "calibrationResidual": [
-        -0.0,
+        0,
         -1.79,
         0.92
       ],
@@ -159,10 +159,10 @@
       "textBaselineOffsetPt": 3.62,
       "calibration": {
         "note": "P3/P4 校準（實測 Excel 輸出；見 docs/design/xls-sli-eli-overlay-prd.md）",
-        "wrapPadPt": 5.0
+        "wrapPadPt": 5
       },
       "calibrationResidual": [
-        -0.0,
+        0,
         -1.78,
         0.93
       ],
@@ -215,10 +215,10 @@
       "textBaselineOffsetPt": 3.62,
       "calibration": {
         "note": "P3/P4 校準（實測 Excel 輸出；見 docs/design/xls-sli-eli-overlay-prd.md）",
-        "wrapPadPt": 5.0
+        "wrapPadPt": 5
       },
       "calibrationResidual": [
-        -0.0,
+        0,
         -1.78,
         0.93
       ],
@@ -271,14 +271,14 @@
       "textBaselineOffsetPt": 5.32,
       "calibration": {
         "note": "P3/P4 校準（實測 Excel 輸出；見 docs/design/xls-sli-eli-overlay-prd.md）",
-        "wrapPadPt": 5.0
+        "wrapPadPt": 5
       },
       "calibrationResidual": [
-        0.0,
-        -1.0,
+        0,
+        -1,
         0.52
       ],
-      "anchorResidualPt": 1.0
+      "anchorResidualPt": 1
     },
     {
       "key": "sli.D72",
@@ -328,10 +328,10 @@
       "dateFormat": "dd/MMM/yyyy",
       "calibration": {
         "note": "P3/P4 校準（實測 Excel 輸出；見 docs/design/xls-sli-eli-overlay-prd.md）",
-        "wrapPadPt": 5.0
+        "wrapPadPt": 5
       },
       "calibrationResidual": [
-        0.0,
+        0,
         -1.25,
         0.62
       ],
@@ -357,7 +357,7 @@
       },
       "font": {
         "excelName": "Arial",
-        "sizePt": 12.0,
+        "sizePt": 12,
         "bold": false,
         "italic": false,
         "color": "#000000"
@@ -384,7 +384,7 @@
       "textBaselineOffsetPt": -2.55,
       "calibration": {
         "note": "P3/P4 校準（實測 Excel 輸出；見 docs/design/xls-sli-eli-overlay-prd.md）",
-        "wrapPadPt": 5.0
+        "wrapPadPt": 5
       },
       "calibrationResidual": [
         0.09,
@@ -413,7 +413,7 @@
       },
       "font": {
         "excelName": "Arial",
-        "sizePt": 12.0,
+        "sizePt": 12,
         "bold": false,
         "italic": false,
         "color": "#000000"
@@ -440,7 +440,7 @@
       "textBaselineOffsetPt": -2.55,
       "calibration": {
         "note": "P3/P4 校準（實測 Excel 輸出；見 docs/design/xls-sli-eli-overlay-prd.md）",
-        "wrapPadPt": 5.0
+        "wrapPadPt": 5
       },
       "calibrationResidual": [
         0.12,
@@ -496,10 +496,10 @@
       "textBaselineOffsetPt": 7.28,
       "calibration": {
         "note": "P3/P4 校準（實測 Excel 輸出；見 docs/design/xls-sli-eli-overlay-prd.md）",
-        "wrapPadPt": 5.0
+        "wrapPadPt": 5
       },
       "calibrationResidual": [
-        0.0,
+        0,
         -1.37,
         0.72
       ],
@@ -552,10 +552,10 @@
       "textBaselineOffsetPt": -1.71,
       "calibration": {
         "note": "P3/P4 校準（實測 Excel 輸出；見 docs/design/xls-sli-eli-overlay-prd.md）",
-        "wrapPadPt": 5.0
+        "wrapPadPt": 5
       },
       "calibrationResidual": [
-        0.0,
+        0,
         -1.39,
         0.7
       ],
@@ -581,7 +581,7 @@
       },
       "font": {
         "excelName": "Arial",
-        "sizePt": 9.0,
+        "sizePt": 9,
         "bold": false,
         "italic": false,
         "color": "#000000"
@@ -609,7 +609,7 @@
       "dateFormat": "dd/MMM/yyyy",
       "calibration": {
         "note": "P3/P4 校準（實測 Excel 輸出；見 docs/design/xls-sli-eli-overlay-prd.md）",
-        "wrapPadPt": 5.0
+        "wrapPadPt": 5
       },
       "calibrationResidual": [
         0.01,
@@ -617,6 +617,94 @@
         0.78
       ],
       "anchorResidualPt": 0.78
+    },
+    {
+      "key": "sli.F29",
+      "page": 0,
+      "sheet": "air",
+      "label": "件數（SLI）",
+      "source": "pcs",
+      "bag": false,
+      "format": "pcs",
+      "erase": true,
+      "cell": "F29",
+      "range": "F29",
+      "box": {
+        "x": 323.16,
+        "y": 330.52,
+        "w": 83.52,
+        "h": 11.75
+      },
+      "origin": {
+        "x": 364.92,
+        "y": 336.14
+      },
+      "font": {
+        "excelName": "Arial",
+        "sizePt": 7.2,
+        "bold": true,
+        "italic": false,
+        "color": "#000000"
+      },
+      "align": {
+        "h": "center",
+        "v": "center"
+      },
+      "wrap": false,
+      "lineHeightPt": 9.13,
+      "maxLines": 1,
+      "wrapWidthPt": 78.52,
+      "textBaselineOffsetPt": 2.49,
+      "calibration": {
+        "note": "F29/G29：有件數／重量就覆蓋背景原句顯示實際值；沒有值時保留背景的「以到倉…為準」（2026-12-09 以 Excel 參考 PDF 實測）",
+        "wrapPadPt": 5
+      }
+    },
+    {
+      "key": "sli.G29",
+      "page": 0,
+      "sheet": "air",
+      "label": "重量（SLI）",
+      "source": "weight",
+      "bag": false,
+      "format": "weightKg",
+      "erase": true,
+      "cell": "G29",
+      "range": "G29:H29",
+      "box": {
+        "x": 406.68,
+        "y": 330.52,
+        "w": 61.44,
+        "h": 11.75
+      },
+      "origin": {
+        "x": 437.4,
+        "y": 335.77
+      },
+      "font": {
+        "excelName": "Arial",
+        "sizePt": 7.2,
+        "bold": true,
+        "italic": false,
+        "color": "#000000"
+      },
+      "align": {
+        "h": "center",
+        "v": "center"
+      },
+      "wrap": false,
+      "lineHeightPt": 9.13,
+      "maxLines": 1,
+      "wrapWidthPt": 56.44,
+      "textBaselineOffsetPt": 2.49,
+      "calibration": {
+        "note": "F29/G29：有件數／重量就覆蓋背景原句顯示實際值；沒有值時保留背景的「以到倉…為準」（2026-12-09 以 Excel 參考 PDF 實測）",
+        "wrapPadPt": 5
+      }
     }
-  ]
+  ],
+  "editedAt": "2026-12-09T07:56:49.576Z",
+  "editedBy": "admin",
+  "editedByRole": "admin",
+  "resetAt": "2026-12-09T07:56:49.576Z"
 }

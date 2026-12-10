@@ -97,9 +97,14 @@ function lelFieldHtml(f, k) {
   const handles = sel ? LEL_HANDLES.map((d) => `<span class="lel-handle" data-dir="${d}"></span>`).join('') : '';
   const warn = lelFieldWarning(f);
   const tag = `${lelEsc(f.label || f.key)} ${b.w}×${b.h}${warn ? ' ⚠️' : ''}`;
+  // erase：PDF 會先蓋掉背景的靜態預設句再畫值 → 預覽也照做（否則會看到兩段文字重疊）
+  const inset = (1.5 * k).toFixed(2);
+  const erase = f.erase && lines
+    ? `<span class="lel-erase" style="left:${inset}px;top:${inset}px;right:${inset}px;bottom:${inset}px"></span>`
+    : '';
   return `<div class="lel-field ${sel ? 'selected' : ''}" data-key="${lelEsc(f.key)}" `
     + `style="left:${(b.x * k).toFixed(2)}px;top:${(b.y * k).toFixed(2)}px;width:${(b.w * k).toFixed(2)}px;height:${(b.h * k).toFixed(2)}px">`
-    + `<span class="lel-field-tag">${tag}</span>${lines}${handles}</div>`;
+    + `${erase}<span class="lel-field-tag">${tag}</span>${lines}${handles}</div>`;
 }
 
 function lelRenderStage() {

@@ -617,6 +617,90 @@
         0.78
       ],
       "anchorResidualPt": 0.78
+    },
+    {
+      "key": "sli.F29",
+      "page": 0,
+      "sheet": "air",
+      "label": "件數（SLI）",
+      "source": "pcs",
+      "bag": false,
+      "format": "pcs",
+      "erase": true,
+      "cell": "F29",
+      "range": "F29",
+      "box": {
+        "x": 323.16,
+        "y": 330.52,
+        "w": 83.52,
+        "h": 11.75
+      },
+      "origin": {
+        "x": 364.92,
+        "y": 336.14
+      },
+      "font": {
+        "excelName": "Arial",
+        "sizePt": 7.2,
+        "bold": true,
+        "italic": false,
+        "color": "#000000"
+      },
+      "align": {
+        "h": "center",
+        "v": "center"
+      },
+      "wrap": false,
+      "lineHeightPt": 9.13,
+      "maxLines": 1,
+      "wrapWidthPt": 78.52,
+      "textBaselineOffsetPt": 2.49,
+      "calibration": {
+        "note": "F29/G29：有件數／重量就覆蓋背景原句顯示實際值；沒有值時保留背景的「以到倉…為準」（2026-12-09 以 Excel 參考 PDF 實測）",
+        "wrapPadPt": 5
+      }
+    },
+    {
+      "key": "sli.G29",
+      "page": 0,
+      "sheet": "air",
+      "label": "重量（SLI）",
+      "source": "weight",
+      "bag": false,
+      "format": "weightKg",
+      "erase": true,
+      "cell": "G29",
+      "range": "G29:H29",
+      "box": {
+        "x": 406.68,
+        "y": 330.52,
+        "w": 61.44,
+        "h": 11.75
+      },
+      "origin": {
+        "x": 437.4,
+        "y": 335.77
+      },
+      "font": {
+        "excelName": "Arial",
+        "sizePt": 7.2,
+        "bold": true,
+        "italic": false,
+        "color": "#000000"
+      },
+      "align": {
+        "h": "center",
+        "v": "center"
+      },
+      "wrap": false,
+      "lineHeightPt": 9.13,
+      "maxLines": 1,
+      "wrapWidthPt": 56.44,
+      "textBaselineOffsetPt": 2.49,
+      "calibration": {
+        "note": "F29/G29：有件數／重量就覆蓋背景原句顯示實際值；沒有值時保留背景的「以到倉…為準」（2026-12-09 以 Excel 參考 PDF 實測）",
+        "wrapPadPt": 5
+      }
     }
   ]
 }

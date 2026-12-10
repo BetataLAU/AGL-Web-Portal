@@ -3,6 +3,7 @@
 
 產出（都在 data/templates/）：
     sli-eli-blank.pdf         A4、2 頁（p0 = SLI/air、p1 = ELI/ELI LETTER），10 個動態格已清空
+                              （另有 F29/G29 兩個「靜態預設句」欄位，見 EXTRA_FIELDS）
     sli-eli-blank-p1.png      編輯器底圖（p0）
     sli-eli-blank-p2.png      編輯器底圖（p1）
     sli-eli-fieldmap.default.json  預設欄位座標（Excel 校準值，供「還原」用）
@@ -109,6 +110,50 @@ FIELDS = [
      'label': '航班日期（ELI）'},
 ]
 SHEETS = ['air', 'ELI LETTER']
+
+# ===== 靜態預設句欄位（不納入 marker 校準）=====
+# air!F29／G29 的「以到倉件數為準」／「以到倉重量為準」留在背景（沒有值時的預設顯示）；
+# 有件數／重量時，疊字引擎先以白色矩形蓋掉原句再畫實際值（fieldmap 的 `erase: true`）。
+# 這裡的座標是 2026-12-09 用 Excel COM 匯出參考 PDF（A4 正規化後）實測的：
+#   F29 文字基線 y=338.63、字級 7.2013pt、儲存格中心 x=364.92
+#   G29 文字基線 y=338.26、字級 7.2013pt、G 欄中心 x=437.40（Excel 實測是置中於 G 欄）
+# 若模板版面變更，請重新量測（scripts/build-sli-eli-blank.py 不會自動校準這兩欄）。
+EXTRA_FIELDS = [
+    {
+        'key': 'sli.F29', 'page': 0, 'sheet': 'air', 'label': '件數（SLI）',
+        'source': 'pcs', 'bag': False, 'format': 'pcs', 'erase': True,
+        'cell': 'F29', 'range': 'F29',
+        'box': {'x': 323.16, 'y': 330.52, 'w': 83.52, 'h': 11.75},
+        'origin': {'x': 364.92, 'y': 336.14},
+        'font': {'excelName': 'Arial', 'sizePt': 7.2, 'bold': True, 'italic': False,
+                 'color': '#000000'},
+        'align': {'h': 'center', 'v': 'center'}, 'wrap': False,
+        'lineHeightPt': 9.13, 'maxLines': 1, 'wrapWidthPt': 78.52,
+        'textBaselineOffsetPt': 2.49,
+        'calibration': {
+            'note': 'F29/G29：有件數／重量就覆蓋背景原句顯示實際值；沒有值時保留背景的'
+                    '「以到倉…為準」（2026-12-09 以 Excel 參考 PDF 實測）',
+            'wrapPadPt': 5.0,
+        },
+    },
+    {
+        'key': 'sli.G29', 'page': 0, 'sheet': 'air', 'label': '重量（SLI）',
+        'source': 'weight', 'bag': False, 'format': 'weightKg', 'erase': True,
+        'cell': 'G29', 'range': 'G29:H29',
+        'box': {'x': 406.68, 'y': 330.52, 'w': 61.44, 'h': 11.75},
+        'origin': {'x': 437.4, 'y': 335.77},
+        'font': {'excelName': 'Arial', 'sizePt': 7.2, 'bold': True, 'italic': False,
+                 'color': '#000000'},
+        'align': {'h': 'center', 'v': 'center'}, 'wrap': False,
+        'lineHeightPt': 9.13, 'maxLines': 1, 'wrapWidthPt': 56.44,
+        'textBaselineOffsetPt': 2.49,
+        'calibration': {
+            'note': 'F29/G29：有件數／重量就覆蓋背景原句顯示實際值；沒有值時保留背景的'
+                    '「以到倉…為準」（2026-12-09 以 Excel 參考 PDF 實測）',
+            'wrapPadPt': 5.0,
+        },
+    },
+]
 
 # Excel 常數
 XL_A4 = 9
@@ -815,6 +860,11 @@ def build_outputs(geo, blank_pdfs, short_pdfs, long_pdfs, charset_pdfs, keep_wor
     marker_short_a4 = os.path.join(WORK, 'marker-short-a4.pdf')
     base_worst = calibrate_baselines(blank_out, marker_short_a4, fields, rounds=0)
     print(f'   校準後與 Excel 的最大差異 {base_worst:.2f} pt', flush=True)
+
+    # 靜態預設句欄位（件數／重量）：由 marker 校準完才加入（它們沒有 marker，也不清空背景）
+    fields.extend(EXTRA_FIELDS)
+    print(f'   追加 {len(EXTRA_FIELDS)} 個靜態預設句欄位：'
+          f'{", ".join(f["key"] for f in EXTRA_FIELDS)}', flush=True)
 
     print('8) 產生編輯器底圖 ...', flush=True)
     pngs = render_backdrops(blank_out, os.path.join(TEMPLATES, 'sli-eli-blank'), BACKDROP_DPI)

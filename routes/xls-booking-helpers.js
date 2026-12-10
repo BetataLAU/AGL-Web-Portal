@@ -62,8 +62,11 @@ async function parseWorkbook(filePath) {
 }
 
 // 預覽最多顯示 100 欄（涵蓋 CX 檔案的 AH/AI/AJ/AK 等後段欄位；實際欄數上限為 16384）
-function sheetPreview(ws, maxRows = 100, maxCols = 100) {
+// 回傳 { rows, rowNumbers }：rowNumbers = 每個 rows[] 對應的「來源表列號」（ExcelJS eachRow 的 rn）。
+// 空白列會被 ExcelJS 略過 → rows 的索引不一定等於列號，合併儲存格（MAWB# 跨多列）判定需要真正的列號。
+function sheetPreviewRows(ws, maxRows = 100, maxCols = 100) {
   const rows = [];
+  const rowNumbers = [];
   ws.eachRow((row, rn) => {
     if (rn > maxRows) return;
     const vals = [];
@@ -76,8 +79,18 @@ function sheetPreview(ws, maxRows = 100, maxCols = 100) {
       vals.push(v);
     }
     rows.push(vals);
+    rowNumbers.push(rn);
   });
-  return rows;
+  return { rows, rowNumbers };
+}
+
+function sheetPreview(ws, maxRows = 100, maxCols = 100) {
+  return sheetPreviewRows(ws, maxRows, maxCols).rows;
+}
+
+/** 工作表的合併儲存格範圍（ExcelJS model.merges，例 ["B43:B44"]；沒有回 []） */
+function sheetMerges(ws) {
+  return (ws && ws.model && Array.isArray(ws.model.merges)) ? ws.model.merges : [];
 }
 
 // 清理超過保留期限的工作產物；最近修改的 job 一律保留，避免誤刪活躍工作。
@@ -140,5 +153,7 @@ module.exports = {
   jobs,
   parseWorkbook,
   sheetPreview,
+  sheetPreviewRows,
+  sheetMerges,
   cleanupWorkResources,
 };

@@ -230,8 +230,13 @@ function resetFields(activeMap, defaultMap, keys) {
 
 // ===== 樣本資料（即時預覽用）=====
 // 內建樣本一律使用 Latin-1 可繪字元，確保疊字引擎一定能產生預覽。
+// 航班日期：`flightDate` 是「實際航班日期」，文件上印的是 −1 天（docFlightDate）；
+// payload（D72／N57）放的是**已經位移過的顯示值**，兩者刻意一致（例：04/Oct → 03/Oct）。
 const SAMPLE_RECORD = {
   mawb: '160-88888888',
+  pcs: 12,
+  weight: 48,
+  flightDate: '2026-10-04',
   sli: {
     D23: '160-88888888',
     D25: 'CX',

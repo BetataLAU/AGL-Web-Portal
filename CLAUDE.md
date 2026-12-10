@@ -1,4 +1,4 @@
-# AGL-Web-Portal — AI 專案記憶檔
+﻿# AGL-Web-Portal — AI 專案記憶檔
 
 > 本檔案供 AI Agent 在每次新對話自動載入，避免重讀整個專案。
 > 修改專案結構時請同步更新本檔案、`PROJECT_MAP.md`、`FILE_INVENTORY.md` 與 `WORKSPACE_STATE.md`。
@@ -58,6 +58,68 @@
 - **啟動**：`npm start`（node server.js）；PORT 被佔用會自動 +1；資料庫首次啟動自動建檔建表
 - **資料庫檔案**：根目錄 `database.db`（程式自動維護，勿直接編輯）；**不進版控**（`.gitignore` 已列，2026-11-06 起以 `git rm --cached` 停止追蹤，實體檔案保留）。跨機同步一律走 `npm run db:export`／`db:import` → 版控的 `db/db-dump.sql`（pre-commit hook 每次提交都會自動匯出）。
 - **快照排除「執行期臨時表」**：`scripts/db-export.js` 的 `SNAPSHOT_EXCLUDED_TABLES` 目前含 **`loading_plan_presence`**（執 PLAN 的線上狀態，前端每 15 秒心跳更新 `updated_at`）。**為什麼一定要排除**：它一進快照，每次 pre-commit／pre-push hook 重新匯出都會判定「快照有變更」→ **push 永遠被 hook 取消（無限循環）**。該表由 `db/database.js` 的 `CREATE TABLE IF NOT EXISTS` 在啟動時重建，不匯出不會影響任何功能。新增同類臨時表（純 session／心跳狀態）時請一併加進這個 Set，並跑 `npm run test:dbsnapshot`。
+
+## 開機自動啟動伺服器（scripts/autostart/）
+
+Windows Update／重開機後網站會自己回來，不必手動 `npm start`。
+
+| 檔案 | 職責 |
+|------|------|
+| `scripts/autostart/start-server.ps1` | **常駐啟動器**：檢查 port → 拉起 `node server.js` → 掛掉自動重啟（30 秒內連續 5 次就停手並記錄）→ 輸出寫 `data/logs/`。參數 `-Port`（預設 3000）、`-BindHost`（預設 `0.0.0.0`；給 `127.0.0.1` 就只限本機）、`-Once` |
+| `scripts/autostart/install-autostart.ps1` | 安裝自動啟動：預設「登入時」工作排程器；被系統拒絕就自動退回「啟動資料夾」VBS 捷徑；`-StartupFolder` 直接指定；`-AtStartup`（**需管理員**）以 SYSTEM 在**開機時**啟動（免登入） |
+| `scripts/autostart/status-autostart.ps1` | 檢查狀態：工作排程器／啟動資料夾／port 擁有者／`/api/app-info` 健康檢查／最近 12 行 log；`-Start` 立刻啟動一次 |
+| `scripts/autostart/restart-server.ps1` | **改完程式碼要生效時用**：先走「免 UAC」路線（寫觸發檔 → node 自己結束 → 啟動器 5 秒內重拉）；沒效才退回管理員方式（停工作 → 清 port → 再啟動 → 健康檢查，會跳 UAC） |
+| `scripts/autostart/uninstall-autostart.ps1` | 移除工作排程器工作與啟動資料夾捷徑（不會關掉正在跑的 node） |
+
+- **指令**：`npm run autostart:install`／`autostart:install:startup`（管理員）／`autostart:status`／`npm run restart`（＝`autostart:restart`）／`restart:force`／`restart:wait`／`autostart:uninstall`。
+- **改完程式碼怎麼重啟（重點）**：node 沒有 hot-reload，改 JS 後一定要重啟行程。
+ - 最快：`npm run restart`（**不需要管理員、不會跳 UAC**，約 5~12 秒）。
+ - 原理：`restart-server.ps1` 只在 `data/logs/.restart-request` 寫一個檔案（一般使用者權限就夠）；`server.js` 在 `PORT_STRICT=1`（＝啟動器拉的）時每 1.5 秒看這個檔，看到就檢查 → 排空 → `process.exit(0)` → 啟動器 5 秒後重新拉起（新程式碼）。腳本會確認 PID 有換、`/api/app-info` 有回應才算成功。
+ - **觸發檔一定要帶 `port`**（`{"force":bool,"port":3000}`）：同一台機器可能同時有 3000 正式 ＋ 其他測試 port 在跑，沒帶 port 會被「別的實例」吃掉（2026-12-09 實測踩過）。
+ - 另備 `POST /api/app/restart`（需 **admin** 登入；未由啟動器管理時回 **409**，避免把網站關掉沒人重啟），方便日後在網頁上做「重啟」按鈕。
+ - 若伺服器不是由啟動器啟動（手動 `npm start`），觸發檔沒人看 → 腳本自動改走「管理員方式」（跳 UAC）。
+
+### 安全重啟守衛（lib/restart-guard.js，2026-12-09）
+
+**問題**：重啟會打斷別人手上的工作。但先講清楚一件事——**重啟不會重新載入瀏覽器**，所以使用者「未按儲存」的畫面狀態（表單、ULD 編輯中的草稿、模擬裝板）**不會消失**。真正會出事的是這三種：
+
+| 風險 | 影響 | 對策 |
+|---|---|---|
+| 「儲存」請求正在飛 | 請求斷線 → 使用者以為沒存到 | ① 排空（drain）：先 `server.close()` 停止接受新連線，等進行中的請求回完（最多 20 秒）才 `exit` |
+| 伺服器端的記憶體工作 | 會沒：Shipper Role 的 PDF/Excel job、上傳工作階段、HKIA pending callback | ② 背景工作**有界寬限**（預設 30 秒）→ 等不到就主動中止並標記 `interrupted`；工作記錄寫磁碟，前端明確顯示「請重新執行」 |
+| 有人正在連續操作 | 重啟那 5~10 秒他會看到錯誤 | ③ 列出 90 秒內「有寫入動作」的使用者，**只告知、不阻擋** |
+
+**⚠️ 核心政策（2026-12-09 修正，別改回去）**：**重啟永遠可以執行，時間有上限**。
+曾經的設計是「有 job 在跑／最近有人寫入就拒絕重啟」——**100 個使用者輪流操作時，這個條件會一直成立，退化成「一整個小時都不能更新」**。業界（Kubernetes `terminationGracePeriodSeconds`、PM2 reload、藍綠部署）也都不等「全世界都閒下來」，只保證：進行中的請求有界地做完、背景工作有界地收尾，其餘用「明確告知 + 可重跑」解決。
+
+- **不算「在工作」的請求**（否則永遠不能重啟）：GET、`/api/loading-plan/presence`（心跳）、`/api/loading-plan/events`（SSE）、`/api/auth/login|logout`、`/api/app/*`。SSE 也不計入 inFlight（長連線不會 finish）。
+- **模組怎麼回報背景工作**：`restartGuard.registerBusyProvider(label, check, abort?)` —— `check()` 回 `null` 表示沒事，回字串或 `{label,count,detail}` 表示還有工作；`abort()` 在寬限時間到時被呼叫（工作應標記自己為 `interrupted`）。目前只有 `routes/xls-booking.js` 註冊。**新增同類「只存在記憶體、重啟就沒了」的功能時要一併註冊**。
+- **寬限時間**：`RESTART_JOB_GRACE_MS`（env／`--jobGraceMs`／觸發檔 `jobGraceMs`，預設 30000，0＝立刻中斷，上限 10 分鐘）。
+- **入口**：`npm run restart`（預設等 30 秒）／`npm run restart:force`（不等，立即中斷）／`npm run restart:wait`（等做完，上限 10 分鐘）；`GET /api/app/restart-status`（admin）回 `{canRestart:true, clean, inFlight, activeUsers[], busy[], wouldInterrupt, jobGraceMs}`。
+- **⚠️ 順序陷阱（實測踩過）**：`POST /api/app/restart` 不能「先排空再回應」——那個請求自己也在 inFlight 裡，會等到 20 秒 timeout（客戶端先死）。正確順序：`evaluateRestart()` → `res.json()` → `res.on('finish')` 才 `drainAndExit()`。實測回應 **10ms**。
+- **觸發檔要帶 `port`**（`{"force":bool,"port":3000,"jobGraceMs":30000}`）：同機多實例時否則會被別的實例吃掉。
+
+**工作可跨重啟（lib/job-store.js）**：Shipper Role 的 job 只存在 `jobs` Map → 重啟就消失（使用者看到進度條卡住、以為沒生效）。現在每次建立／每 3 秒／結束時寫 `data/work/_jobs/<jobId>.json`（原子寫入：`.tmp` + rename）：
+- 開機掃描 `markRunningAsInterrupted()` 把上次 `running` 的改成 `interrupted`（已完成的不動）；
+- `GET /api/xls-booking/status/:jobId` 找不到記憶體 job 時**退回磁碟記錄** → 回 `{status:'interrupted', fromDisk:true, message:'伺服器重新啟動，這個工作中斷了（請重新執行）'}`，不會再 404／無限轉圈；
+- `/download` 也退回磁碟記錄 → **已完成**的檔案重啟後仍可下載；
+- 前端 `xls-booking-workflow.js` 收到 `interrupted` 會明確顯示並提示重跑（上傳的檔案不用重傳）。
+- **範本不會被寫壞**：`runWorkflow` 是在暫存副本上做，成功才回寫 master（既有設計），所以中斷是安全的。
+
+- **前端自動重試（`public/js/utils/api.js`）**：重啟有 5~10 秒完全連不上，`apiFetch` 會自動重試（1.2／2.5／4／6 秒，最多 4 次）：
+ - 連線層失敗（`TypeError`）→ 只重試**可安全重送**的請求（GET／HEAD／PUT／PATCH／DELETE；POST 不重試，避免重複新增）。
+ - 伺服器明確回 **502/503/504**（沒處理到）→ 任何方法都重試。
+ - 401／4xx／使用者 `AbortError` → 不重試。
+ - 重試期間派發 `window` 事件 `api:retrying`（`detail={attempt,method,url,delay}`）與 `api:recovered`，UI 想顯示「連線中斷，重試中…」可以聽。
+- **驗證**：`npm run test:restart`＝`node scripts/test-restart-guard.js`（23 項：inFlight／SSE 不計／活動窗／busy provider／abortBusy／「100 人同時操作仍可重啟」／排空與超時／job-store 原子寫入·開機掃描·路徑穿越）＋`node scripts/test-api-retry.js`（9 項）。
+- **本機現況（2026-12-09）**：以 **`-AtStartup`（SYSTEM，開機時啟動）** 註冊，工作名稱 `AGL-Web-Portal Server`。因此：
+ - **重開機 / Windows Update 之後不必登入**就會自動起來（觸發延遲 30 秒，另外每 10 分鐘檢查一次；工作實例已在跑時 `MultipleInstances=IgnoreNew` 直接跳過）。
+ - **一般權限無法停止／查詢這個工作**（`Get-ScheduledTask`／`schtasks` 會回 `Access is denied`）→ 要重啟請用 `npm run restart`（免 UAC，見上），要移除請用「系統管理員」的 PowerShell 跑 `npm run autostart:uninstall`。`autostart:status` 遇到權限不足會自動改成只檢查 port／健康檢查／log。
+- **PORT_STRICT（重要）**：`server.js` 原本 port 被占用會自動 +1（可能偷偷開在 3001）。啟動器會設 `PORT_STRICT=1` → 被占用時**直接結束**（exit 0），由啟動器判斷「這 port 上是不是本站」（`/api/app-info` 有回應就當作已有一份在跑、直接結束），**不會**在使用者不知道的情況下換 port。手動 `npm start` 沒設這個變數 → 行為完全不變。
+- **不會重複啟動**：啟動資料夾捷徑、工作排程器、手動 `npm start` 同時存在時，只有第一份會真的 bind，其餘走「已有本站 → 結束」路徑。
+- **git safe.directory**：以 SYSTEM 身分跑 `git log`（`/api/app-info` 的 commit）會被 Git 的 dubious ownership 擋掉 → 啟動器用 `GIT_CONFIG_COUNT`／`GIT_CONFIG_KEY_0=safe.directory`／`GIT_CONFIG_VALUE_0=<repo>` 環境變數解決（git ≥ 2.31；本機 2.55 ✅），**只影響啟動器拉起的 node**，不必改系統設定。
+- **`.ps1` 一定要存成 UTF-8 with BOM**（Windows PowerShell 5.1 才不會把中文 log 變亂碼）；改完請用 `powershell -File` 跑一次確認語法。
+- **log**：`data/logs/autostart.log`（啟動器訊息）、`data/logs/server-YYYYMMDD.log`（每次結束後把 stdout／stderr 歸檔）、`server-YYYYMMDD.out.log`／`.err.log`（當次執行中）。`data/logs/` 已列入 `.gitignore`。
 
 ## 頂部工作列與目錄抽屜（public/js/topbar.js + public/css/topbar.css）
 
@@ -188,7 +250,7 @@ Session-based 認證（express-session + bcryptjs），保護訂單系統與資�
 | `scripts/xls-cnee.js` | CNEE 對照區自動抽取 + DEST/REMARK 加權比對 |
 | `scripts/xls-report.js` | Report 模板寫入 |
 | `scripts/xls-sli-eli.js` | SLI/ELI 填表、PDF 轉換/合併、ZIP 打包與分割 |
-| `scripts/sli-eli-overlay.js` | **疊字 PDF 產生器（P3）**：以 pdf-lib 把 fieldmap 的 10 欄位疊在 `sli-eli-blank.pdf` 上輸出 `{MAWB}.pdf`（不需 Excel／Python／merge）；字元三層判定（見下） |
+| `scripts/sli-eli-overlay.js` | **疊字 PDF 產生器（P3）**：以 pdf-lib 把 fieldmap 定義的 12 個欄位疊在 `sli-eli-blank.pdf` 上輸出 `{MAWB}.pdf`（不需 Excel／Python／merge）；字元三層判定（見下） |
 | `scripts/pdf-charset.js` | **字元支援判定（共用）**：第 0 層 `sanitizeText`（無損淨化）＋第 1 層 WinAnsi 可編碼集合／`winAnsiByte`／`winAnsiHex`（與 `@pdf-lib/standard-fonts` 逐筆核對） |
 | `scripts/pdf-cjk-font.js` | **CJK 字型解析（fontkit）**：平台候選鏈、`.ttc` 集合取單一字型、覆蓋率判定、公制量測、解析快取（`SLI_ELI_CJK_FONT`／`PDF_CJK`） |
 | `scripts/uld-weight-report-pdf.js` | **ULD 夾重表 PDF**：`buildUldWeightReportPdf(detail, { issueText })` 產整張 A4 直式報表（表頭／每板 RCL−Tare=淨重＋明細／MAWB 彙總／檢核／全表合計／頁碼）；**`buildUldWeightLoadingSheetPdf(detail, { unitId })`（U3）** 產單板 Loading Sheet（一板一頁、`MAWB／DEST／PCS／WT`、固定 16 列、`To:` 取航班前兩碼）；中文走 `pdf-cjk-font` 子集、缺字以 `?` 取代；`--selftest` 可免伺服器自檢（兩種 PDF 都產一次） |
@@ -221,9 +283,17 @@ Session-based 認證（express-session + bcryptjs），保護訂單系統與資�
 
 **同 MAWB 只留 1 筆制作（Step 1.6，2026-11-21）**：輸出檔名固定 `{MAWB}.pdf`（SLI/ELI 每張 MAWB 一份）→ 同一 MAWB 有多列時後面的會**覆蓋**前面的（實測：`157-36504591` 有 CNEE 的主列被後面「EHUB留倉」無 CNEE 的列蓋掉，最後 PDF 沒有 CNEE）。Step 1.6 以 `dedupeRecordsByMawb()` 去重：保留 `recordCompleteness()` 分數較高者（**CNEE 32 分 > 航班日期 8 > 航班號 4 > DEST 2 > 件數／重量各 1**），同分保留先出現者；`results[]` 多了 `deduped`、回傳多了 `deduped`（略過筆數）。Report 也同步只寫 1 筆。重覆警告文案改為「每張 MAWB 只保留 1 筆制作」。
 
+**MAWB# 合併儲存格＝一票多行 → 件數／重量相加（2026-12-09）**：來源檔常把「同一票貨的多行」的 MAWB# 做成**合併儲存格**（實測 `157-96648882`：主列 128 件 + 留倉列 38 件，`B43:B44` 合併）。ExcelJS 讀合併儲存格時範圍內**每一列都拿到同一個 MAWB** → 標準化後變成「同一 MAWB 多筆」，件數／重量分散在不同列 → SLI 只顯示 **128**（正確是 **166**）。
+- 共用純函式 **`public/js/utils/xls-merge-cells.js`**（UMD：前端 `window.XlsMergeCells`、後端 `require()`）：`standardizeRows()` 與 ③ 標準化預覽都呼叫 `combineMergedRows()` → **件數／重量相加，其餘欄位取完整度最高的那一列**（缺的由其他列補，例 CNEE 在留倉列時不會掉）。合併後的記錄帶 `mergedRows`。
+- **只認「涵蓋 MAWB# 那一欄」的合併範圍**，且**範圍內每一列的 MAWB# 必須完全相同**（正規化後）；有列缺值／不同 → 不合併（避免把不同票的件數加在一起）。② 預覽插入／刪除列後 `rowNumbers` 對不上時，這道檢查會讓合併自然失效（安全退化）。
+- 合併發生在 **Step 1 標準化**（早於缺 CNEE 過濾與 Step 1.6 去重）→ 留倉列沒有 CNEE 也不會被當「缺 CNEE」跳過；合併後的同 MAWB 只剩一筆，**不會觸發「重覆 MAWB」警告**。跨檔同 MAWB 仍走「只留 1 筆」。
+- 資料來源：`/api/xls-booking/preview` 新增回傳 **`merges`＋`rowNumbers`**（`sheetPreviewRows()`／`sheetMerges()`，`routes/xls-booking-helpers.js`）；`/cnee-preview` 與 `runWorkflow` 直接讀 `ws.model.merges`。**② 預覽編輯過**（`editedRows`）時後端讀不到原檔 → 前端（`xlsMergeDefForFile()`）把 `merges`／`rowNumbers` 帶回；列數變過就不帶。
+- ③ 會標示 `🔗n`（合併了幾行）＋說明「件數／重量已相加」。驗證：`node scripts/test-xls-merged-mawb.js`（38 項）。
+- ⚠️ **ExcelJS 的列號陷阱（2026-12-09 實測踩過）**：`eachRow((row, rn) => …)` 的第二個參數 `rn` 才是列號；`row.rowNumber` **不存在**（undefined，正確屬性是 `row.number`）。`routes/xls-booking.js` 的 `/cnee-preview` 原本用 `rowNums.push(row.rowNumber)` → `rowNumbers` 全是 `undefined` → 合併範圍內的列被判「對不上」→ **靜默不合併**（③ 顯示 43 筆、目標 MAWB 出現 2 筆，PDF 仍是 128 件，看起來像修正沒生效）。已改為 `rn`，測試 `E7`／`B9` 會擋。任何新的 `eachRow` 取列號的地方都必須用 `rn`。
+
 **② 預覽表格兩列表頭（sticky，2026-11-07 修正）**：預覽表 `thead` 有兩列（上＝欄位標籤＋Excel 欄字母／下＝原始欄名），兩列 `th` 都是 `position: sticky`。若兩列都寫 `top: 0`，往下捲時**第 2 列會整片蓋在第 1 列上**（看起來像「吃掉一行」）。現在 `public/css/xls-booking.css` 以 `.xls-preview-table thead tr:nth-child(1) th { top: 0; z-index: 4 }` 與 `tr:nth-child(2) th { top: var(--xls-head-h, 0px); z-index: 3 }` 分層；第 1 列高度不固定（標籤換行）→ 由 `public/js/xls-booking-preview.js` 的 `xlsSyncStickyHeadHeight()`（在 `renderPreviewPanel()` 面板顯示後、`resize`／`orientationchange`、`document.fonts.ready` 時）量測寫入 `--xls-head-h`。③ 標準化表格只有一列 thead，函式會移除變數維持 `top:0`。**不要改回兩列都 `top:0`**。
 
-**測試**：`scripts/test-xls-preview-formula.js`（公式／複合儲存格預覽 + 日期顯示，免伺服器）、`scripts/test-xls-preview-head.js`（② 兩列表頭 sticky 不重疊：CSS 分層／JS 量測／單列表不受影響，含 vm stub 執行期檢查）、`scripts/test-xls-standard-cols.js`（③ 標準化預覽欄寬：colgroup／拖曳／記憶／夾制／重設，vm stub DOM 免伺服器）、`scripts/test-xls-standard-fields.js`（③ 雙擊修改 MAWB#／DEST／航班號：後端 `fieldOverrides`／勾選過濾＋前端套用與渲染，免伺服器）、`scripts/test-xls-std-range-select.js`（③ Shift+點擊整段勾選：錨點／正向反向／整段取消／跨檔／label 留白／錨點清空時機，vm stub 免伺服器）、`scripts/test-xls-skip-no-cnee.js`（缺 CNEE 的 MAWB 不制作：Report／PDF／ZIP 全排除＋重覆 MAWB 仍提醒，免伺服器）、`scripts/test-a4-integration.js`（免伺服器端對端：合成 3 筆跑完 Step 1~5，驗證紙張與 ZIP）、`scripts/test-p4-engine.js`（P4 引擎分派：混合批次／背景缺失全退回）、`scripts/test-sli-eli-layout.js`（P5 版面編輯器：自帶伺服器端對端）、`scripts/test-zip-naming.js`（ZIP 檔名安全化，hermetic）。
+**測試**：`scripts/test-xls-preview-formula.js`（公式／複合儲存格預覽 + 日期顯示，免伺服器）、`scripts/test-xls-preview-head.js`（② 兩列表頭 sticky 不重疊：CSS 分層／JS 量測／單列表不受影響，含 vm stub 執行期檢查）、`scripts/test-xls-standard-cols.js`（③ 標準化預覽欄寬：colgroup／拖曳／記憶／夾制／重設，vm stub DOM 免伺服器）、`scripts/test-xls-standard-fields.js`（③ 雙擊修改 MAWB#／DEST／航班號：後端 `fieldOverrides`／勾選過濾＋前端套用與渲染，免伺服器）、`scripts/test-xls-std-range-select.js`（③ Shift+點擊整段勾選：錨點／正向反向／整段取消／跨檔／label 留白／錨點清空時機，vm stub 免伺服器）、`scripts/test-xls-skip-no-cnee.js`（缺 CNEE 的 MAWB 不制作：Report／PDF／ZIP 全排除＋重覆 MAWB 仍提醒，免伺服器）、`scripts/test-xls-merged-mawb.js`（MAWB# 合併儲存格一票多行：件數／重量相加、安全防護、SLI 重量 truncate、前端接線，免伺服器）、`scripts/test-a4-integration.js`（免伺服器端對端：合成 3 筆跑完 Step 1~5，驗證紙張與 ZIP）、`scripts/test-p4-engine.js`（P4 引擎分派：混合批次／背景缺失全退回）、`scripts/test-sli-eli-layout.js`（P5 版面編輯器：自帶伺服器端對端）、`scripts/test-zip-naming.js`（ZIP 檔名安全化，hermetic）。
 
 **公式儲存格（重要）**：來源檔常整欄是公式（如 `VLOOKUP` 參照外部活頁簿 `[1]Sheet1`），ExcelJS 讀出來是 `{ formula, result }` 物件。
 - 一律取 Excel 快取的計算結果（`result`）；若 Excel 未快取（外部連結失效且原值空白）則視為空字串。
@@ -264,7 +334,7 @@ Session-based 認證（express-session + bcryptjs），保護訂單系統與資�
 
 | 產物（`data/templates/`） | 內容 |
 |---|---|
-| `sli-eli-blank.pdf` | A4、2 頁（p0 = SLI/`air`、p1 = ELI/`ELI LETTER`）；10 個動態格已清空、字型已優化 → **122 KB** |
+| `sli-eli-blank.pdf` | A4、2 頁（p0 = SLI/`air`、p1 = ELI/`ELI LETTER`）；10 個動態格已清空、字型已優化 → **122 KB**（另加 SLI `F29`／`G29` 兩欄，見下） |
 | `sli-eli-blank-p1.png` / `-p2.png` | 版面編輯器底圖（120 dpi 灰階） |
 | `sli-eli-fieldmap.default.json` | Excel 校準基準（供「還原成預設」） |
 | `sli-eli-fieldmap.json` | 作用中欄位座標（編輯器修改的就是這份） |
@@ -278,7 +348,7 @@ Session-based 認證（express-session + bcryptjs），保護訂單系統與資�
 - 模板變更後必須重跑；`fieldmap.templateSha256` 用來偵測過期（`--force` 可覆寫作用中的 fieldmap）。
 - **交接文件（接續開發前請先讀）**：`docs/design/xls-sli-eli-overlay-prd.md` —— 內含 P1～P5 已完成清單與實測數據、後續選項、可直接執行的驗證指令、**31 個已踩過的陷阱**，以及給新對話的提示詞（§8）。
 
-**疊字 PDF 產生器（P3 已完成，`scripts/sli-eli-overlay.js`）**：把 10 個欄位疊到 `data/templates/sli-eli-blank.pdf` 上直接輸出 `{MAWB}.pdf`（背景本來就是 A4 的 SLI+ELI 兩頁，**不需 merge、不需 Excel、不需 Python、不需字型優化**）。
+**疊字 PDF 產生器（P3 已完成，`scripts/sli-eli-overlay.js`）**：把 fieldmap 定義的欄位（現為 12）疊到 `data/templates/sli-eli-blank.pdf` 上直接輸出 `{MAWB}.pdf`（背景本來就是 A4 的 SLI+ELI 兩頁，**不需 merge、不需 Excel、不需 Python、不需字型優化**）。
 
 - API：`createOverlayEngine({ blankPdf, fieldmap, fontMode, strict, cjkMode, cjkFont, cjkStrict })` → `engine.render(rec, outPath?)`／`renderMany(records, outDir)`／`partition(records)`／`check(rec)`／`layout(rec)`／`describe()`；另有 `renderRecord()` 便利函式。`status='fallback'`（`reason='non-latin1'`）代表該筆含「標準字型與 CJK 字型都無法輸出」的字元（或 `PDF_CJK=off`／環境沒有 CJK 字型）**不寫檔**，由呼叫端退回舊 Excel 引擎；`check()` 另回 `unsupported[].reason`（`no-cjk-font`｜`no-glyph`｜`cjk-disabled`）與 `usesCjk`（該筆是否需要 CJK 子集）。
 
@@ -302,6 +372,24 @@ Session-based 認證（express-session + bcryptjs），保護訂單系統與資�
 - 150dpi 逐像素差異 **0.230%(p0)／0.329%(p1)（皆 < 0.5% ✅）**；地板（把 Excel 的文字原地原字級重畫）實測 0.187~0.290%。
 - `fontMode='auto'` 會優先沿用背景內嵌的 Excel Arial 子集（0 額外位元組、字形與 Excel 完全相同），逐字符檢查 cmap、未涵蓋自動退回標準字型。建置腳本的「字符集匯出 + 字型加寬」（`scripts/sli-eli-blank-widen-fonts.js`）已提升覆蓋率（並讓空白 122.3 → 114.0 KB、像素與 commit 版完全相同）；但字型優化會再剃掉未被引用的字元，故只部分生效（要全效需調整順序，代價約 +35 KB/份，暫不啟用）。
 - 驗證：`node scripts/test-sli-eli-overlay.js --ref data/work/job-xxx`（**不要平行跑**，輸出目錄固定為 `data/test-p3-overlay/`）。
+
+**SLI 件數／重量（`sli.F29`／`sli.G29`，2026-12-09）**：F29 顯示 `pcs`（整數，例 `12`）、G29 顯示 `weight`（**重量只取整數、固定一位小數**，例 `48.0 KG`）；**沒有值（空／0／非數字／取整後為 0）時不畫，直接沿用背景原本的「以到倉件數為準」／「以到倉重量為準」**。
+
+- 格式：`scripts/xls-utils.js` 的 `formatSliPcs()`／`formatSliWeightKg()`（超商 role 兩條引擎共用），`recordsPayload` 以 `sliStaticFields(rec)` 產生 `sli.F29`／`sli.G29`（**Excel 引擎**工作簿跨筆重用 → 沒值時明確寫回原句，避免殘留上一筆）。
+- 疊字引擎：fieldmap 這兩欄有 `bag:false`（**只讀平鋪的 `rec.pcs`／`rec.weight`**，不要讀 `rec.sli.F29`——那裡放的是預設句）、`format:'pcs'|'weightKg'`、**`erase:true`**。`erase` 欄位會先用白色矩形（`ERASE_INSET_PT = 1.5pt` 內縮，`eraseRectOf()`）蓋掉背景的靜態預設句再畫值，**有值時才蓋**（無值不蓋才看得到原句）；矩形只蓋 `box` 內縮範圍，框線不受影響（`F29` 靜態句墨跡 y 333.7–337.4 落在覆蓋範圍 332.0–340.8 內，實測無殘影）。
+- 座標（pt、左上原點）：`F29` box `(323.16, 330.52, 83.52, 11.75)`、`G29` box `(406.68, 330.52, 61.44, 11.75)`，Arial 7.2pt 粗體、水平／垂直置中，`baseline` 走行盒模型。
+- 格式規則：件數＝`formatSliPcs()`（取整數、> 0）；重量＝`formatSliWeightKg()`（**無條件捨去小數（truncate），不四捨五入**，固定一位小數 → `48 → 48.0 KG`、`48.9 → 48.0 KG`、`250.9 → 250.0 KG`；2026-12-09 依使用者要求改成 truncate）。兩者取整後 ≤ 0 一律回空字串（視為沒值）。
+- 版面編輯器（P5）也會畫同一個白色覆蓋層（`.lel-erase`），所見即 PDF；內建樣本 `SAMPLE_RECORD` 帶 `pcs:12`／`weight:48` 方便預覽。
+- ⚠️ 背景是「已清空 10 個動態格」的匯出檔，原句是靜態文字 → PDF **文字抽取仍抽得到原句**（白色矩形只是視覺覆蓋，沒有刪除內容流），搜尋會同時命中兩者，屬預期行為。
+
+**航班日期＝實際航班日期 −1 天（2026-12-10，兩條引擎共用）**：使用者要求「請修改到 flight date -1」→ SLI `D72`／ELI `N57` 印出的日期是**來源航班日期減一天**（例：航班日期 `04/Oct/2026` → 文件顯示 `03/Oct/2026`）。
+
+- 規則只有一份：`scripts/xls-utils.js` 的 **`docFlightDate(value, days?)`**（`DOC_FLIGHT_DATE_SHIFT_DAYS = -1`；Date／`YYYY-MM-DD`／ISO／`dd/MMM/yyyy` 都吃，回 `YYYY-MM-DD`；無法解析回 `''` 由呼叫端退回原值）。跨月／跨年／閏日都正確（`01/Jan/2027 → 31/Dec/2026`、`01/Mar/2028 → 29/Feb/2028`）。
+- **位移只做一次，位置在「產生 payload」**：`scripts/xls-workflow.js` 的 `recordsPayload` 用 `docFlightDate(rec.flightDate) || docFlightDate(new Date())` 產生 `sli.D72`／`eli.N57` → Excel（COM）與疊字（overlay）兩條引擎拿到同一個日期；舊 `scripts/xls-sli-eli.js` 的 `makeSli()`／`makeEli()` 也走同一支。
+- ⚠️ **不要兩邊都位移**：payload 內的 `D72`／`N57` 已經是「文件顯示值」，疊字引擎的 `resolveFieldValue()` **只在讀「平鋪 `rec.flightDate`」時** 才套 `docFlightDate()`（版面編輯器的樣本、直接呼叫 `renderRecord({ flightDate })` 走這條）；對 payload 再位移會變成 **−2 天**。
+- 只影響 SLI／ELI 文件：**Report（`xls-report.js`）與 ZIP 檔名分組（`planDateGroups`）仍用實際航班日期**，不要一起改。
+- 版面編輯器內建樣本 `SAMPLE_RECORD` 刻意帶 `flightDate: '2026-10-04'`＋`D72/N57: '2026-10-03'`（實際值與顯示值一致），預覽看到的就是 `03/Oct/2026`。
+- 驗證：`npm run test:flight-date`（`scripts/test-xls-flight-date.js`，27 項：位移邊界／疊字平鋪與 payload 不重複位移／`runWorkflow` 端對端並用 PyMuPDF 抽 PDF 文字確認 `03/Oct/2026`、`31/Dec/2026`／兩條引擎接線）。
 
 **PDF 產生引擎 `XLS_PDF_ENGINE`（P4 已完成）**：`runWorkflow` 可用 `XLS_PDF_ENGINE=overlay|com`（未設定＝`com`＝**100% 舊行為**）切換引擎；UI ④「執行產生」的 `.xls-run-row` **最前面**有「PDF 產生方式」選擇器（預設 Excel（舊版）），`POST /api/xls-booking/process` 接受 `engine`（白名單，非法回 400）並在結果帶 `engine` / `fallbackCount`；前端結果面板顯示產生方式／疊字份數／退回筆數／耗時。
 

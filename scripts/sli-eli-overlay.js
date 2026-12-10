@@ -1,5 +1,5 @@
 // ===== Shipper Role Project - SLI / ELI 疊字產生器（P3）=====
-// 職責：把 10 個動態欄位（依 data/templates/sli-eli-fieldmap.json 的座標）用 pdf-lib
+// 職責：把 fieldmap 定義的動態欄位（現為 12 個，依 data/templates/sli-eli-fieldmap.json 的座標）用 pdf-lib
 //       疊到 data/templates/sli-eli-blank.pdf（A4、2 頁）上，輸出 {MAWB}.pdf。
 //       **不需 Excel / Python / LibreOffice / 不需要 merge**（背景本身就是 SLI+ELI 兩頁）。
 //
@@ -33,6 +33,7 @@ const {
   sanitizeText, isStdFontChar, isStdFont, winAnsiHex, findUnsupportedChars,
 } = require('./pdf-charset');
 const { loadCjkFont } = require('./pdf-cjk-font');
+const { formatSliPcs, formatSliWeightKg, docFlightDate } = require('./xls-utils');
 
 // ===== 路徑與常數 =====
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
@@ -41,6 +42,9 @@ const DEFAULT_BLANK_PDF = path.join(TEMPLATES_DIR, 'sli-eli-blank.pdf');
 const DEFAULT_FIELDMAP = path.join(TEMPLATES_DIR, 'sli-eli-fieldmap.json');
 const A4_SIZE = { width: 595.28, height: 841.89 };
 const A4_TOLERANCE_PT = 1;
+// `erase: true` 的欄位（例：SLI 的件數／重量）會先以白色矩形蓋掉背景上的靜態文字，
+// 再畫上實際值；矩形由 `box` 內縮此值，避免蓋到儲存格框線。
+const ERASE_INSET_PT = 1.5;
 
 // ===== 字元支援判定（實作在 scripts/pdf-charset.js，建置工具共用同一份）=====
 //   第 0 層「淨化」（sanitizeText）：移除 Excel 也不會畫的不可見字元（零寬／BOM／控制字元）
@@ -111,23 +115,38 @@ function formatExcelDate(value, pattern) {
   });
 }
 
-/** 欄位最終要畫的字串（含日期格式化） */
+/** 欄位最終要畫的字串（含日期格式化／件數·重量顯示格式） */
 function fieldText(rec, field) {
   const raw = resolveFieldValue(rec, field);
+  if (field && field.format === 'pcs') return toText(formatSliPcs(raw));
+  if (field && field.format === 'weightKg') return toText(formatSliWeightKg(raw));
   if (field && field.dateFormat) return toText(formatExcelDate(raw, field.dateFormat));
   return toText(raw);
 }
 
 /**
  * 由記錄取出欄位值。同時支援兩種記錄格式：
- *   1) 平鋪：{ mawb, dest, flightCompany, flightDate, cnee, cneeTel }
+ *   1) 平鋪：{ mawb, dest, flightCompany, flightDate, cnee, cneeTel, pcs, weight }
  *   2) payload 風格（xls-workflow 既有格式）：{ mawb, sli:{D23,D25,D27,D9,D72}, eli:{F8,P11,M16,N21,N57} }
  * 取用順序：平鋪 `rec[field.source]` → payload `rec[sli|eli][cell]` → ''（空字串表示不畫）。
+ * `field.bag === false` 時只讀平鋪值（例：F29/G29 的件數／重量，payload 的 sli 包內放的是
+ * 「沒有值時的預設句」，那些欄位必須忽略它，否則會把預設句當成資料畫出來）。
+ *
+ * ⚠️ 航班日期（source='flightDate'）：**平鋪的實際航班日期要 −1 天**才會印在文件上
+ *    （docFlightDate()，2026-12-10 使用者要求）。payload 的 `sli.D72`／`eli.N57` 已經是
+ *    xls-workflow 位移過的「顯示值」→ 這裡不再位移（否則會變 −2 天）。
  */
 function resolveFieldValue(rec, field) {
   if (!rec) return '';
   const v = rec[field.source];
-  if (v !== undefined && v !== null && v !== '') return v;
+  if (field.bag === false) return v === undefined || v === null ? '' : v;
+  if (v !== undefined && v !== null && v !== '') {
+    if (field.source === 'flightDate') {
+      const shifted = docFlightDate(v);
+      if (shifted) return shifted;
+    }
+    return v;
+  }
   const key = String(field.key || '');
   const dot = key.indexOf('.');
   if (dot > 0) {
@@ -266,6 +285,22 @@ function hexToRgb(hex) {
   if (!m) return rgb(0, 0, 0);
   const v = parseInt(m[1], 16);
   return rgb(((v >> 16) & 0xff) / 255, ((v >> 8) & 0xff) / 255, (v & 0xff) / 255);
+}
+
+/**
+ * `erase: true` 欄位的白色覆蓋矩形（pt、左上原點、y 向下）。
+ * 用 `box` 內縮 ERASE_INSET_PT，剛好蓋住背景的靜態預設句、不碰到框線；
+ * box 太小（< 2×inset）時回傳 null（不覆蓋，僅疊字）。
+ */
+function eraseRectOf(field) {
+  const b = field && field.box;
+  if (!b) return null;
+  const x = Number(b.x);
+  const y = Number(b.y);
+  const w = Number(b.w) - ERASE_INSET_PT * 2;
+  const h = Number(b.h) - ERASE_INSET_PT * 2;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !(w > 0) || !(h > 0)) return null;
+  return { x: x + ERASE_INSET_PT, y: y + ERASE_INSET_PT, w, h };
 }
 
 /**
@@ -777,9 +812,15 @@ function makeRenderer(engine, tplDoc, fontCustomNames) {
         const { height } = page.getSize();
         // 1) 先用標準字型量測（公制與 Arial 相容）排出每一行
         const items = [];
+        const eraseRects = [];
         for (const field of fieldsByPage[pi] || []) {
           const value = fieldText(rec, field);
           if (value.trim() === '') continue;
+          // `erase: true`：先蓋掉背景的靜態預設句（「以到倉…為準」），再畫實際值
+          if (field.erase) {
+            const rect = eraseRectOf(field);
+            if (rect) eraseRects.push(rect);
+          }
           const bold = !!(field.font && field.font.bold);
           const size = fontSizeOf(field);
           const font = fontFor(field, measureFonts); // 混排量測（標準字型／CJK 逐段累加）
@@ -789,6 +830,10 @@ function makeRenderer(engine, tplDoc, fontCustomNames) {
             if (ln.text === '') continue;
             items.push({ text: ln.text, x: ln.x, y: height - ln.baseline, size, bold, color, isBlack });
           }
+        }
+        // 白色覆蓋矩形一律先畫（在文字之前），且只針對「真的有值」的欄位
+        for (const r of eraseRects) {
+          page.drawRectangle({ x: r.x, y: height - (r.y + r.h), width: r.w, height: r.h, color: rgb(1, 1, 1) });
         }
         // 2) 優先用背景內嵌的 Arial 子集（字形與 Excel 完全相同、0 額外位元組）；
         //    字符未被子集涵蓋或非黑色時，退回標準字型。
@@ -944,6 +989,7 @@ module.exports = {
   DEFAULT_FIELDMAP,
   A4_SIZE,
   A4_TOLERANCE_PT,
+  ERASE_INSET_PT,
   // 文字支援判定（實作在 scripts/pdf-charset.js；isLatin1* 為相容別名）
   isLatin1,
   isLatin1Char,
@@ -964,6 +1010,7 @@ module.exports = {
   layoutLines,
   fontSizeOf,
   lineHeightOf,
+  eraseRectOf,
   // 混合字型（標準字型 ＋ CJK 子集）
   splitRuns,
   makeMeasure,

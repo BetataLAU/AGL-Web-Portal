@@ -227,6 +227,12 @@
   background: rgba(220, 38, 38, 0.08);
   z-index: 30;
 }
+/* erase 欄位（件數／重量）：PDF 會先蓋掉背景的靜態預設句再畫值 → 預覽同步顯示白底 */
+.lel-field .lel-erase {
+  position: absolute;
+  background: #fff;
+  pointer-events: none;
+}
 .lel-field.lel-field-dragging { opacity: 0.85; }
 .lel-field .lel-field-tag {
   position: absolute;
